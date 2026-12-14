@@ -36,7 +36,15 @@ pub fn split_orp(word: &str) -> OrpParts {
         };
     }
 
-    let idx = orp_char_index(chars.len()).min(chars.len() - 1);
+    let mut idx = orp_char_index(chars.len()).min(chars.len() - 1);
+    // For multi-word phrase chunks (e.g. "in the"), never highlight a whitespace character
+    if chars[idx].is_whitespace() {
+        if idx + 1 < chars.len() && !chars[idx + 1].is_whitespace() {
+            idx += 1;
+        } else if idx > 0 && !chars[idx - 1].is_whitespace() {
+            idx -= 1;
+        }
+    }
     let left: String = chars[..idx].iter().collect();
     let focal = chars[idx].to_string();
     let right: String = chars[idx + 1..].iter().collect();

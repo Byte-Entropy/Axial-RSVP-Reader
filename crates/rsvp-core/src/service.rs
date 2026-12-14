@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ingest::{parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
 use crate::scientific::ScientificConfig;
 use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
@@ -150,5 +151,9 @@ impl AppService {
 
     pub fn get_snapshot(&self) -> SessionSnapshot {
         self.session.snapshot()
+    }
+
+    pub fn ingest_file(&self, filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {
+        parse_file(filename, bytes)
     }
 }
