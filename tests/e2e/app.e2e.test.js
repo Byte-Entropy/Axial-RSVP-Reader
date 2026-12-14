@@ -322,9 +322,10 @@ test("E2E: theme toggle, graph hide/show, and theatre mode activation/deactivati
 
     // 1. Dark theme by default; toggling switches to light and persists
     assert.equal(doc.documentElement.getAttribute("data-theme"), "dark");
+    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "☼ Light");
     doc.getElementById("theme-toggle-btn").click();
     assert.equal(doc.documentElement.getAttribute("data-theme"), "light");
-    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "Dark Mode");
+    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "☽ Dark");
 
     // 2. Toggle graph hidden -> hides #speed-chart-body and updates aria-expanded
     const chartBtn = doc.getElementById("toggle-chart-btn");
@@ -437,12 +438,29 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
   try {
     const doc = win.document;
 
-    // 1. Move "controls" up above "stage" and verify CSS flex order + persistence
+    // 1. Open runtime Edit Layout modal, move "controls" up above "stage", hide "chart" completely, unhide "outline"
+    doc.getElementById("edit-layout-btn").click();
+    assert.ok(!doc.getElementById("layout-modal").classList.contains("hidden"));
     const controlsRow = doc.querySelector('#layout-order-list [data-panel-id="controls"]');
     assert.ok(controlsRow, "expected controls layout row");
     controlsRow.querySelector(".layout-up-btn").click();
-    assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "0");
-    assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "1");
+    // Default order is ["outline", "stage", "controls", "chart", "bookmarks"]
+    // Moving controls up 1 puts it at index 1 (above stage at index 2)
+    assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "1");
+    assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "2");
+
+    // Outline tray starts hidden by default; unhiding makes it visible, hiding chart hides entire card
+    assert.ok(doc.getElementById("outline-card").classList.contains("panel-hidden"));
+    const outlineCheckbox = doc.querySelector('#layout-order-list [data-panel-id="outline"] .layout-visible-checkbox');
+    outlineCheckbox.checked = true;
+    outlineCheckbox.dispatchEvent(new win.Event("change"));
+    assert.ok(!doc.getElementById("outline-card").classList.contains("panel-hidden"));
+
+    const chartCheckbox = doc.querySelector('#layout-order-list [data-panel-id="chart"] .layout-visible-checkbox');
+    chartCheckbox.checked = false;
+    chartCheckbox.dispatchEvent(new win.Event("change"));
+    assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
+    doc.getElementById("layout-close-btn").click();
 
     // 2. Start reading a multi-section document with 0s countdown
     doc.getElementById("user-input").value =
@@ -451,6 +469,8 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     doc.getElementById("start-btn").click();
 
     await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "playing");
+    // Progress bar renders section mark(s) for multi-section doc
+    assert.ok(doc.querySelectorAll("#progress-marks .progress-section-mark").length >= 1);
 
     // 3. Press B to bookmark current sentence -> appears in Bookmarks panel
     doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "b", bubbles: true }));
@@ -461,10 +481,12 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     await waitFor(() => !doc.getElementById("toc-modal").classList.contains("hidden"));
     assert.equal(doc.querySelectorAll("#toc-list .toc-item-btn").length, 2);
 
-    // 5. Verify layout order persisted in Rust storage
+    // 5. Verify layout order & hidden panels persisted in Rust storage
     const cfg = await bridge.invoke("load_config");
-    assert.equal(cfg.preferences.reader_panel_order[0], "controls");
-    assert.equal(cfg.preferences.reader_panel_order[1], "stage");
+    assert.equal(cfg.preferences.reader_panel_order[1], "controls");
+    assert.equal(cfg.preferences.reader_panel_order[2], "stage");
+    assert.ok(cfg.preferences.hidden_reader_panels.includes("chart"));
+    assert.ok(!cfg.preferences.hidden_reader_panels.includes("outline"));
   } finally {
     app.destroy();
     bridge.close();

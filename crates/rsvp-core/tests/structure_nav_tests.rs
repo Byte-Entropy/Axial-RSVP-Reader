@@ -101,3 +101,30 @@ fn session_builds_table_of_contents_with_indices_and_percentages() {
     assert_eq!(snap.toc[2].section_path, "2. Methods > 2.1 Details");
     assert!(snap.toc[2].percent > snap.toc[1].percent);
 }
+
+#[test]
+fn repeated_forward_sentence_and_paragraph_steps_advance_every_time() {
+    let mut session = ReaderSession::new();
+    let doc = "First one. Second two. Third three.\n\nPara two starts. Para two second.\n\nPara three starts.";
+    session.start(doc, 300, 0).unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.pause();
+
+    // Repeated sentence++ must advance cleanly through every sentence
+    let s1 = session.step_sentence(1);
+    assert_eq!(s1.current_word.as_deref(), Some("Second"));
+    let s2 = session.step_sentence(1);
+    assert_eq!(s2.current_word.as_deref(), Some("Third"));
+    let s3 = session.step_sentence(1);
+    assert_eq!(s3.current_word.as_deref(), Some("Para"));
+
+    // Reset to start and test repeated paragraph++
+    session.jump_to_index(0);
+    let p1 = session.step_paragraph(1);
+    assert_eq!(p1.current_word.as_deref(), Some("Para"));
+    let p2 = session.step_paragraph(1);
+    assert_eq!(p2.current_word.as_deref(), Some("Para"));
+    assert!(p2.index > p1.index, "second para++ must advance past para 2 (p1={}, p2={})", p1.index, p2.index);
+}

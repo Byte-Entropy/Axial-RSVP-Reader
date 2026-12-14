@@ -10,6 +10,8 @@ export function initApp(doc = document, win = window, options = {}) {
   );
 
   const els = {
+    shortcutsBtn: doc.getElementById("shortcuts-btn"),
+    editLayoutBtn: doc.getElementById("edit-layout-btn"),
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     settingsScreen: doc.getElementById("settings-screen"),
     readerScreen: doc.getElementById("reader-screen"),
@@ -47,6 +49,9 @@ export function initApp(doc = document, win = window, options = {}) {
     progressLabel: doc.getElementById("progress-label"),
     progressTrack: doc.getElementById("progress-track"),
     progressBar: doc.getElementById("progress-bar"),
+    progressMarks: doc.getElementById("progress-marks"),
+    outlineTrayCount: doc.getElementById("outline-tray-count"),
+    outlineTrayList: doc.getElementById("outline-tray-list"),
     liveWpmBadge: doc.getElementById("live-wpm-badge"),
     wordDisplay: doc.getElementById("word-display"),
     wordLeft: doc.getElementById("word-left"),
@@ -75,6 +80,10 @@ export function initApp(doc = document, win = window, options = {}) {
     tocList: doc.getElementById("toc-list"),
     tocEmpty: doc.getElementById("toc-empty"),
     tocCloseBtn: doc.getElementById("toc-close-btn"),
+    layoutModal: doc.getElementById("layout-modal"),
+    layoutCloseBtn: doc.getElementById("layout-close-btn"),
+    shortcutsModal: doc.getElementById("shortcuts-modal"),
+    shortcutsCloseBtn: doc.getElementById("shortcuts-close-btn"),
     stepParaBackBtn: doc.getElementById("step-para-back-btn"),
     stepSentBackBtn: doc.getElementById("step-sent-back-btn"),
     stepPrev1Btn: doc.getElementById("step-prev1-btn"),
@@ -101,14 +110,18 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
-  const DEFAULT_PANEL_ORDER = ["stage", "controls", "chart", "bookmarks"];
+  const DEFAULT_PANEL_ORDER = ["outline", "stage", "controls", "chart", "bookmarks"];
+  const DEFAULT_HIDDEN_PANELS = ["outline"];
   const PANEL_LABELS = {
+    outline: "Section Outline Tray",
     stage: "RSVP Stage",
     controls: "Controls & Speed",
     chart: "Speed Curve",
     bookmarks: "Bookmarks & Notes",
   };
+  const MAX_PROGRESS_MARKS = 24;
   let readerPanelOrder = [...DEFAULT_PANEL_ORDER];
+  let hiddenReaderPanels = new Set(DEFAULT_HIDDEN_PANELS);
   let showBookmarksBody = true;
   let orpEnabled = true;
   let currentTheme = "dark";
@@ -120,7 +133,7 @@ export function initApp(doc = document, win = window, options = {}) {
     currentTheme = theme === "light" ? "light" : "dark";
     doc.documentElement.setAttribute("data-theme", currentTheme);
     if (els.themeToggleBtn) {
-      els.themeToggleBtn.textContent = currentTheme === "dark" ? "Light Mode" : "Dark Mode";
+      els.themeToggleBtn.textContent = currentTheme === "dark" ? "☼ Light" : "☽ Dark";
     }
   }
 
@@ -146,12 +159,20 @@ export function initApp(doc = document, win = window, options = {}) {
     return valid;
   }
 
-  function applyPanelOrder(order) {
+  function applyPanelLayout(order, hiddenList) {
     readerPanelOrder = normalizePanelOrder(order);
+    const hiddenSet = new Set(
+      (Array.isArray(hiddenList) ? hiddenList : []).filter(
+        (id) => DEFAULT_PANEL_ORDER.includes(id) && id !== "stage"
+      )
+    );
+    hiddenReaderPanels = hiddenSet;
+
     readerPanelOrder.forEach((id, idx) => {
       const panel = els.readerScreen?.querySelector(`[data-panel-id="${id}"]`);
       if (panel) {
         panel.style.order = String(idx);
+        panel.classList.toggle("panel-hidden", hiddenReaderPanels.has(id));
       }
     });
     renderLayoutOrderList();
@@ -163,7 +184,18 @@ export function initApp(doc = document, win = window, options = {}) {
     if (idx < 0 || nextIdx < 0 || nextIdx >= readerPanelOrder.length) return;
     const updated = [...readerPanelOrder];
     [updated[idx], updated[nextIdx]] = [updated[nextIdx], updated[idx]];
-    applyPanelOrder(updated);
+    applyPanelLayout(updated, Array.from(hiddenReaderPanels));
+    void persistPreferences();
+  }
+
+  function togglePanelVisibility(id, visible) {
+    if (id === "stage") return;
+    if (visible) {
+      hiddenReaderPanels.delete(id);
+    } else {
+      hiddenReaderPanels.add(id);
+    }
+    applyPanelLayout(readerPanelOrder, Array.from(hiddenReaderPanels));
     void persistPreferences();
   }
 
@@ -175,8 +207,21 @@ export function initApp(doc = document, win = window, options = {}) {
       li.className = "layout-order-item";
       li.dataset.panelId = id;
 
-      const label = doc.createElement("span");
-      label.textContent = `${idx + 1}. ${PANEL_LABELS[id] || id}`;
+      const labelWrap = doc.createElement("label");
+      labelWrap.className = "layout-visibility-label";
+
+      const checkbox = doc.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "layout-visible-checkbox";
+      checkbox.checked = !hiddenReaderPanels.has(id);
+      checkbox.disabled = id === "stage";
+      checkbox.addEventListener("change", () => togglePanelVisibility(id, checkbox.checked));
+
+      const labelText = doc.createElement("span");
+      labelText.textContent = `${idx + 1}. ${PANEL_LABELS[id] || id}`;
+
+      labelWrap.appendChild(checkbox);
+      labelWrap.appendChild(labelText);
 
       const actions = doc.createElement("div");
       actions.className = "layout-order-actions";
@@ -197,10 +242,53 @@ export function initApp(doc = document, win = window, options = {}) {
 
       actions.appendChild(upBtn);
       actions.appendChild(downBtn);
-      li.appendChild(label);
+      li.appendChild(labelWrap);
       li.appendChild(actions);
       els.layoutOrderList.appendChild(li);
     });
+  }
+
+  function renderProgressSectionMarks() {
+    if (!els.progressMarks) return;
+    els.progressMarks.innerHTML = "";
+    if (currentToc.length <= 1 || currentToc.length > MAX_PROGRESS_MARKS) {
+      return;
+    }
+    for (const entry of currentToc) {
+      if (entry.percent <= 0 || entry.percent >= 100) continue;
+      const mark = doc.createElement("span");
+      mark.className = "progress-section-mark";
+      mark.style.left = `${entry.percent}%`;
+      mark.title = entry.section_path;
+      els.progressMarks.appendChild(mark);
+    }
+  }
+
+  function renderOutlineTray() {
+    if (!els.outlineTrayList) return;
+    els.outlineTrayList.innerHTML = "";
+    if (els.outlineTrayCount) {
+      els.outlineTrayCount.textContent = `${currentToc.length} sections`;
+    }
+    if (currentToc.length === 0) {
+      const empty = doc.createElement("span");
+      empty.className = "muted";
+      empty.textContent = "No section headings in this document.";
+      els.outlineTrayList.appendChild(empty);
+      return;
+    }
+    for (const entry of currentToc) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className =
+        entry.section_path === currentSectionPath
+          ? "outline-tray-pill is-active"
+          : "outline-tray-pill";
+      btn.textContent = `${entry.title} (${entry.percent}%)`;
+      btn.title = entry.section_path;
+      btn.addEventListener("click", () => void handleJumpToIndex(entry.index));
+      els.outlineTrayList.appendChild(btn);
+    }
   }
 
   function applyFontScale(scale) {
@@ -462,6 +550,7 @@ export function initApp(doc = document, win = window, options = {}) {
   function applySnapshot(snap) {
     if (Array.isArray(snap.toc)) {
       currentToc = snap.toc;
+      renderProgressSectionMarks();
     }
     setReaderState(snap.state?.kind ?? "idle");
     updateProgress(snap.index, snap.total);
@@ -473,6 +562,7 @@ export function initApp(doc = document, win = window, options = {}) {
       currentStateKind === "paused",
       snap.current_sentence_tokens
     );
+    renderOutlineTray();
     if (Array.isArray(snap.speed_samples)) {
       speedSamples = snap.speed_samples;
       updateChart();
@@ -524,6 +614,7 @@ export function initApp(doc = document, win = window, options = {}) {
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
       reader_panel_order: readerPanelOrder,
+      hidden_reader_panels: Array.from(hiddenReaderPanels),
     };
   }
 
@@ -550,7 +641,10 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.togglePhraseChunk) els.togglePhraseChunk.checked = prefs.phrase_chunking_enabled ?? false;
     if (els.toggleSplitLong) els.toggleSplitLong.checked = prefs.split_long_words_enabled ?? false;
     applyFontScale(prefs.font_scale ?? "default");
-    applyPanelOrder(prefs.reader_panel_order ?? DEFAULT_PANEL_ORDER);
+    applyPanelLayout(
+      prefs.reader_panel_order ?? DEFAULT_PANEL_ORDER,
+      prefs.hidden_reader_panels ?? DEFAULT_HIDDEN_PANELS
+    );
     if (els.countdownSelect) {
       els.countdownSelect.value = String(prefs.countdown_seconds ?? 3);
     }
@@ -1040,8 +1134,29 @@ export function initApp(doc = document, win = window, options = {}) {
   });
   els.countdownSelect?.addEventListener("change", () => void persistPreferences());
   els.resetLayoutBtn?.addEventListener("click", () => {
-    applyPanelOrder(DEFAULT_PANEL_ORDER);
+    applyPanelLayout(DEFAULT_PANEL_ORDER, DEFAULT_HIDDEN_PANELS);
     void persistPreferences();
+  });
+
+  els.editLayoutBtn?.addEventListener("click", () => {
+    renderLayoutOrderList();
+    els.layoutModal?.classList.remove("hidden");
+  });
+  els.layoutCloseBtn?.addEventListener("click", () => {
+    els.layoutModal?.classList.add("hidden");
+  });
+  els.layoutModal?.addEventListener("click", (event) => {
+    if (event.target === els.layoutModal) els.layoutModal.classList.add("hidden");
+  });
+
+  els.shortcutsBtn?.addEventListener("click", () => {
+    els.shortcutsModal?.classList.toggle("hidden");
+  });
+  els.shortcutsCloseBtn?.addEventListener("click", () => {
+    els.shortcutsModal?.classList.add("hidden");
+  });
+  els.shortcutsModal?.addEventListener("click", (event) => {
+    if (event.target === els.shortcutsModal) els.shortcutsModal.classList.add("hidden");
   });
 
   doc.addEventListener("keydown", (event) => {
@@ -1052,11 +1167,18 @@ export function initApp(doc = document, win = window, options = {}) {
       void handlePauseToggle();
     } else if (event.code === "Escape") {
       event.preventDefault();
-      if (els.tocModal && !els.tocModal.classList.contains("hidden")) {
+      if (els.layoutModal && !els.layoutModal.classList.contains("hidden")) {
+        els.layoutModal.classList.add("hidden");
+      } else if (els.shortcutsModal && !els.shortcutsModal.classList.contains("hidden")) {
+        els.shortcutsModal.classList.add("hidden");
+      } else if (els.tocModal && !els.tocModal.classList.contains("hidden")) {
         closeTocModal();
       } else {
         void handleStop();
       }
+    } else if (event.key === "?") {
+      event.preventDefault();
+      els.shortcutsModal?.classList.toggle("hidden");
     } else if (event.key === "b" || event.key === "B") {
       event.preventDefault();
       void handleBookmarkCurrent();

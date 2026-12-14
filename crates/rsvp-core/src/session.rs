@@ -491,7 +491,8 @@ impl ReaderSession {
             return self.snapshot();
         }
         let max_idx = self.tokens.len().saturating_sub(1) as isize;
-        let next = (self.index as isize + delta).clamp(0, max_idx) as usize;
+        let base = self.displayed_index.unwrap_or(self.index).min(self.tokens.len() - 1);
+        let next = (base as isize + delta).clamp(0, max_idx) as usize;
         self.index = next;
         self.displayed_index = Some(next);
         if delta < 0 {
@@ -507,8 +508,7 @@ impl ReaderSession {
         if self.tokens.is_empty() {
             return self.snapshot();
         }
-        // `self.index` points to the next word to display; the currently visible word is `index.saturating_sub(1)` when playing.
-        let anchor = self.index.saturating_sub(1).min(self.tokens.len() - 1);
+        let anchor = self.displayed_index.unwrap_or(self.index).min(self.tokens.len() - 1);
         let cur_sentence = self.tokens[anchor].sentence_idx;
         let cur_sentence_start = self
             .tokens
@@ -533,7 +533,7 @@ impl ReaderSession {
                 .position(|t| t.sentence_idx >= target_s)
                 .unwrap_or(self.tokens.len() - 1)
         } else {
-            self.index.min(self.tokens.len() - 1)
+            anchor
         };
 
         self.index = target_idx;
@@ -551,7 +551,7 @@ impl ReaderSession {
         if self.tokens.is_empty() {
             return self.snapshot();
         }
-        let anchor = self.index.saturating_sub(1).min(self.tokens.len() - 1);
+        let anchor = self.displayed_index.unwrap_or(self.index).min(self.tokens.len() - 1);
         let cur_para = self.tokens[anchor].paragraph_idx;
         let cur_para_start = self
             .tokens
@@ -560,7 +560,7 @@ impl ReaderSession {
             .unwrap_or(0);
 
         let target_idx = if delta < 0 {
-            if anchor > cur_para_start && self.index > cur_para_start {
+            if anchor > cur_para_start {
                 cur_para_start
             } else {
                 let target_p = cur_para.saturating_sub(delta.unsigned_abs());
@@ -576,7 +576,7 @@ impl ReaderSession {
                 .position(|t| t.paragraph_idx >= target_p)
                 .unwrap_or(self.tokens.len() - 1)
         } else {
-            self.index.min(self.tokens.len() - 1)
+            anchor
         };
 
         self.index = target_idx;
