@@ -53,6 +53,8 @@ export function initApp(doc = document, win = window, options = {}) {
     progressMarks: doc.getElementById("progress-marks"),
     outlineTrayCount: doc.getElementById("outline-tray-count"),
     outlineTrayList: doc.getElementById("outline-tray-list"),
+    outlineExpandBtn: doc.getElementById("outline-expand-btn"),
+    touchTooltip: doc.getElementById("touch-tooltip"),
     liveWpmBadge: doc.getElementById("live-wpm-badge"),
     wordDisplay: doc.getElementById("word-display"),
     wordLeft: doc.getElementById("word-left"),
@@ -70,6 +72,7 @@ export function initApp(doc = document, win = window, options = {}) {
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     bookmarkBtn: doc.getElementById("bookmark-btn"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
+    previewStack: doc.querySelector(".preview-sentences-stack"),
     previewPrevSentence: doc.getElementById("preview-prev-sentence"),
     previewCurSentence: doc.getElementById("preview-cur-sentence"),
     previewNextSentence: doc.getElementById("preview-next-sentence"),
@@ -116,6 +119,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentToc = [];
   let currentBookmarks = [];
   let expandedSentenceContext = false;
+  let outlineTrayExpanded = false;
+  let wakeLockSentinel = null;
   let lastPreviewState = { current: null, prev: [], next: [], fallbackText: "" };
   const DEFAULT_PANEL_ORDER = ["outline", "stage", "controls", "chart", "bookmarks"];
   const DEFAULT_HIDDEN_PANELS = ["outline"];
@@ -355,6 +360,15 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.outlineTrayCount) {
       els.outlineTrayCount.textContent = `${currentToc.length} sections`;
     }
+    const needsClamp = currentToc.length > 6;
+    els.outlineTrayList.classList.toggle("is-clamped", needsClamp && !outlineTrayExpanded);
+    if (els.outlineExpandBtn) {
+      els.outlineExpandBtn.classList.toggle("hidden", !needsClamp);
+      els.outlineExpandBtn.textContent = outlineTrayExpanded
+        ? "Show less"
+        : `Show all (${currentToc.length})`;
+      els.outlineExpandBtn.setAttribute("aria-expanded", String(outlineTrayExpanded));
+    }
     if (currentToc.length === 0) {
       const empty = doc.createElement("span");
       empty.className = "muted";
@@ -384,6 +398,25 @@ export function initApp(doc = document, win = window, options = {}) {
 
   function setTheatreMode(active) {
     doc.body.classList.toggle("theatre-active", Boolean(active));
+    void updateWakeLock(Boolean(active));
+  }
+
+  async function updateWakeLock(shouldKeepAwake) {
+    const wl = win.navigator?.wakeLock;
+    if (!wl) return;
+    try {
+      if (shouldKeepAwake && !wakeLockSentinel) {
+        wakeLockSentinel = await wl.request("screen");
+        wakeLockSentinel.addEventListener?.("release", () => {
+          wakeLockSentinel = null;
+        });
+      } else if (!shouldKeepAwake && wakeLockSentinel) {
+        await wakeLockSentinel.release();
+        wakeLockSentinel = null;
+      }
+    } catch {
+      // Wake Lock not permitted or unsupported in this environment
+    }
   }
 
   function setReaderState(kind) {
@@ -452,8 +485,12 @@ export function initApp(doc = document, win = window, options = {}) {
           renderWordSpanRow(els.previewNextSentence, showNext ? lastPreviewState.next : []);
           els.previewNextSentence.classList.toggle("hidden", !showNext);
         }
+        els.previewStack?.classList.toggle("is-expanded", expandedSentenceContext);
         els.toggleContextEyeBtn?.setAttribute("aria-pressed", String(expandedSentenceContext));
         els.pausedSentencePreview.classList.remove("hidden");
+        if (expandedSentenceContext && typeof els.previewCurSentence?.scrollIntoView === "function") {
+          els.previewCurSentence.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
       } else {
         els.pausedSentencePreview.classList.add("hidden");
       }
@@ -1291,6 +1328,63 @@ export function initApp(doc = document, win = window, options = {}) {
   });
   els.countdownSelect?.addEventListener("change", () => void persistPreferences());
   els.toggleResumeCountdown?.addEventListener("change", () => void persistPreferences());
+  els.outlineExpandBtn?.addEventListener("click", () => {
+    outlineTrayExpanded = !outlineTrayExpanded;
+    renderOutlineTray();
+  });
+
+  // Auto-fading scrollbar indicator on the expanded sentence preview stack
+  let previewScrollTimer = null;
+  els.previewStack?.addEventListener("scroll", () => {
+    els.previewStack.classList.add("is-scrolling");
+    if (previewScrollTimer !== null) win.clearTimeout(previewScrollTimer);
+    previewScrollTimer = win.setTimeout(() => {
+      els.previewStack?.classList.remove("is-scrolling");
+      previewScrollTimer = null;
+    }, 900);
+  }, { passive: true });
+
+  // Long-press touch tooltips (acts like hover on PC for any button with a title attribute)
+  let tooltipPressTimer = null;
+  let tooltipHideTimer = null;
+  function hideTouchTooltip() {
+    if (tooltipHideTimer !== null) {
+      win.clearTimeout(tooltipHideTimer);
+      tooltipHideTimer = null;
+    }
+    els.touchTooltip?.classList.add("hidden");
+  }
+  function showTouchTooltip(target) {
+    if (!els.touchTooltip || !target) return;
+    const text = target.getAttribute("title");
+    if (!text) return;
+    const rect = target.getBoundingClientRect();
+    els.touchTooltip.textContent = text;
+    els.touchTooltip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+    els.touchTooltip.style.top = `${Math.max(44, Math.round(rect.top - 8))}px`;
+    els.touchTooltip.classList.remove("hidden");
+    if (tooltipHideTimer !== null) win.clearTimeout(tooltipHideTimer);
+    tooltipHideTimer = win.setTimeout(hideTouchTooltip, 1800);
+  }
+  doc.addEventListener("touchstart", (event) => {
+    hideTouchTooltip();
+    const btn = event.target?.closest?.("button[title]");
+    if (!btn || btn.closest("#layout-order-list")) return;
+    tooltipPressTimer = win.setTimeout(() => {
+      showTouchTooltip(btn);
+      tooltipPressTimer = null;
+    }, 450);
+  }, { passive: true });
+  const cancelTooltipPress = () => {
+    if (tooltipPressTimer !== null) {
+      win.clearTimeout(tooltipPressTimer);
+      tooltipPressTimer = null;
+    }
+  };
+  doc.addEventListener("touchend", cancelTooltipPress, { passive: true });
+  doc.addEventListener("touchmove", cancelTooltipPress, { passive: true });
+  doc.addEventListener("touchcancel", cancelTooltipPress, { passive: true });
+
   els.toggleContextEyeBtn?.addEventListener("click", () => {
     expandedSentenceContext = !expandedSentenceContext;
     updateAmbientContext(

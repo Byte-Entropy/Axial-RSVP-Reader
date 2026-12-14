@@ -213,8 +213,18 @@
     <main id="reader-screen" class="screen" data-state="idle" aria-label="RSVP Reader">
       <section id="outline-card" class="surface-card outline-card panel-hidden" data-panel-id="outline">
         <div class="card-header">
-          <span class="section-label">Section Outline</span>
-          <span id="outline-tray-count" class="muted">0 sections</span>
+          <div class="chart-title-group">
+            <span class="section-label">Section Outline</span>
+            <span id="outline-tray-count" class="muted">0 sections</span>
+          </div>
+          <button
+            id="outline-expand-btn"
+            type="button"
+            class="btn btn-ghost btn-sm hidden"
+            aria-expanded="false"
+          >
+            Show all
+          </button>
         </div>
         <div id="outline-tray-list" class="outline-tray-list"></div>
       </section>
@@ -471,6 +481,8 @@
       </div>
     </div>
   </div>
+
+  <div id="touch-tooltip" class="touch-tooltip hidden" role="tooltip" aria-live="polite"></div>
 
   <script type="module" src="js/app.js"></script>
 </body>

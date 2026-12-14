@@ -760,6 +760,12 @@ body.theatre-active .shortcuts-hint {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.outline-tray-list.is-clamped {
+  max-height: 66px;
+  overflow: hidden;
 }
 
 .outline-tray-pill {
@@ -1071,6 +1077,59 @@ kbd {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.preview-sentences-stack.is-expanded {
+  max-height: 152px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.preview-sentences-stack.is-expanded.is-scrolling,
+.preview-sentences-stack.is-expanded:hover {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.preview-sentences-stack::-webkit-scrollbar {
+  width: 5px;
+}
+
+.preview-sentences-stack::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.preview-sentences-stack::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  transition: background-color 260ms ease;
+}
+
+.preview-sentences-stack.is-expanded.is-scrolling::-webkit-scrollbar-thumb,
+.preview-sentences-stack.is-expanded:hover::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+
+.touch-tooltip {
+  position: fixed;
+  z-index: 90;
+  max-width: 260px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-elevated);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: modalFadeIn 140ms ease;
 }
 
 .preview-sentence-row {
