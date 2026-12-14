@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-13  
 **Branch:** `feat/tauri-v2-restructure`  
-**Status:** Approved
+**Status:** Draft (pending review)
 
 ---
 
