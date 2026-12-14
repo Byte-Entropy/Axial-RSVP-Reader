@@ -252,6 +252,7 @@ pub fn parse_crossref_json(json_str: &str) -> Result<ParsedDocument, String> {
         title,
         format: "doi".to_string(),
         text,
+        detected_arxiv_id: None,
     })
 }
 
@@ -292,6 +293,7 @@ pub fn fetch_source(input: &str) -> Result<RemoteResult, String> {
                             title: Some(first.title),
                             format: "arxiv".to_string(),
                             text,
+                            detected_arxiv_id: Some(id),
                         },
                     });
                 }

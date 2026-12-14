@@ -296,6 +296,20 @@ body.theatre-active .theatre-vignette {
   font-size: 0.9rem;
 }
 
+.info-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  background: var(--accent-primary-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+}
+
 .hidden {
   display: none !important;
 }
