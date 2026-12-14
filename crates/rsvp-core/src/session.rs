@@ -62,6 +62,14 @@ pub struct SessionStats {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TocEntry {
+    pub title: String,
+    pub section_path: String,
+    pub index: usize,
+    pub percent: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSnapshot {
     pub state: ReaderState,
     pub index: usize,
@@ -78,6 +86,7 @@ pub struct SessionSnapshot {
     pub section_path: Option<String>,
     pub current_sentence: Option<String>,
     pub current_sentence_tokens: Vec<SentenceWordSpan>,
+    pub toc: Vec<TocEntry>,
     pub speed_samples: Vec<SpeedSample>,
     pub stats: SessionStats,
 }
@@ -99,6 +108,7 @@ pub struct ReaderSession {
     ramp_step: usize,
     ramp_total_steps: usize,
     speed_samples: Vec<SpeedSample>,
+    toc: Vec<TocEntry>,
     words_read: usize,
     elapsed_ms: u64,
 }
@@ -127,6 +137,7 @@ impl ReaderSession {
             ramp_step: 0,
             ramp_total_steps: 0,
             speed_samples: Vec::new(),
+            toc: Vec::new(),
             words_read: 0,
             elapsed_ms: 0,
         }
@@ -274,8 +285,35 @@ impl ReaderSession {
             start_index
         };
 
+        let total = tokens.len();
+        let mut toc = Vec::new();
+        let mut last_path: Option<String> = None;
+        for (idx, tok) in tokens.iter().enumerate() {
+            if tok.kind == TokenKind::SectionCheckpoint {
+                continue;
+            }
+            if let Some(ref path) = tok.section_path {
+                if last_path.as_deref() != Some(path.as_str()) {
+                    let title = path
+                        .rsplit(" > ")
+                        .next()
+                        .unwrap_or(path)
+                        .to_string();
+                    let percent = ((idx * 100) / total.max(1)).min(100) as u8;
+                    toc.push(TocEntry {
+                        title,
+                        section_path: path.clone(),
+                        index: idx,
+                        percent,
+                    });
+                    last_path = Some(path.clone());
+                }
+            }
+        }
+
         self.raw_text = text.to_string();
         self.tokens = tokens;
+        self.toc = toc;
         self.index = safe_index;
         self.displayed_index = None;
         self.target_wpm = clamped_wpm;
@@ -610,6 +648,7 @@ impl ReaderSession {
             section_path,
             current_sentence,
             current_sentence_tokens,
+            toc: self.toc.clone(),
             speed_samples: self.speed_samples.clone(),
             stats: SessionStats {
                 words_read: self.words_read,

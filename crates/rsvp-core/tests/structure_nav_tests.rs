@@ -86,3 +86,18 @@ fn step_word_backward_also_triggers_speed_dip_recovery() {
     let f = session.next_word().unwrap();
     assert_eq!(f.effective_wpm, 320);
 }
+
+#[test]
+fn session_builds_table_of_contents_with_indices_and_percentages() {
+    let mut session = ReaderSession::new();
+    let doc = "# 1. Intro\nAlpha beta gamma delta.\n\n# 2. Methods\nEpsilon zeta eta theta.\n\n## 2.1 Details\nIota kappa.";
+    let snap = session.start(doc, 300, 0).unwrap();
+
+    assert_eq!(snap.toc.len(), 3);
+    assert_eq!(snap.toc[0].section_path, "1. Intro");
+    assert_eq!(snap.toc[0].index, 0);
+    assert_eq!(snap.toc[1].section_path, "2. Methods");
+    assert!(snap.toc[1].index > snap.toc[0].index);
+    assert_eq!(snap.toc[2].section_path, "2. Methods > 2.1 Details");
+    assert!(snap.toc[2].percent > snap.toc[1].percent);
+}
