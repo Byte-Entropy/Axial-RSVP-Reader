@@ -420,3 +420,55 @@ test("E2E: per-mode WPM memory and session completion summary card", async () =>
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarking (B)", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-layout-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+
+    // 1. Move "controls" up above "stage" and verify CSS flex order + persistence
+    const controlsRow = doc.querySelector('#layout-order-list [data-panel-id="controls"]');
+    assert.ok(controlsRow, "expected controls layout row");
+    controlsRow.querySelector(".layout-up-btn").click();
+    assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "0");
+    assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "1");
+
+    // 2. Start reading a multi-section document with 0s countdown
+    doc.getElementById("user-input").value =
+      "# 1. Intro\nFirst key sentence here.\n\n# 2. Results\nSecond key sentence follows.";
+    doc.getElementById("countdown-select").value = "0";
+    doc.getElementById("start-btn").click();
+
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "playing");
+
+    // 3. Press B to bookmark current sentence -> appears in Bookmarks panel
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "b", bubbles: true }));
+    await waitFor(() => doc.querySelectorAll("#bookmarks-list .history-item").length === 1);
+
+    // 4. Press G to open Section Outline TOC modal -> shows both sections
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "g", bubbles: true }));
+    await waitFor(() => !doc.getElementById("toc-modal").classList.contains("hidden"));
+    assert.equal(doc.querySelectorAll("#toc-list .toc-item-btn").length, 2);
+
+    // 5. Verify layout order persisted in Rust storage
+    const cfg = await bridge.invoke("load_config");
+    assert.equal(cfg.preferences.reader_panel_order[0], "controls");
+    assert.equal(cfg.preferences.reader_panel_order[1], "stage");
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

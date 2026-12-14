@@ -38,6 +38,8 @@ pub struct UserPreferences {
     pub standard_wpm: u32,
     #[serde(default = "default_wpm_val")]
     pub scientific_wpm: u32,
+    #[serde(default = "default_reader_panel_order")]
+    pub reader_panel_order: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -64,6 +66,15 @@ fn default_wpm_val() -> u32 {
     DEFAULT_WPM
 }
 
+fn default_reader_panel_order() -> Vec<String> {
+    vec![
+        "stage".to_string(),
+        "controls".to_string(),
+        "chart".to_string(),
+        "bookmarks".to_string(),
+    ]
+}
+
 impl Default for UserPreferences {
     fn default() -> Self {
         Self {
@@ -81,6 +92,7 @@ impl Default for UserPreferences {
             countdown_seconds: default_countdown_seconds(),
             standard_wpm: DEFAULT_WPM,
             scientific_wpm: DEFAULT_WPM,
+            reader_panel_order: default_reader_panel_order(),
         }
     }
 }

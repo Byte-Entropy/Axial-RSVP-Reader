@@ -39,6 +39,8 @@ export function initApp(doc = document, win = window, options = {}) {
     toggleSplitLong: doc.getElementById("toggle-split-long"),
     fontScaleSelect: doc.getElementById("font-scale-select"),
     countdownSelect: doc.getElementById("countdown-select"),
+    layoutOrderList: doc.getElementById("layout-order-list"),
+    resetLayoutBtn: doc.getElementById("reset-layout-btn"),
     historyList: doc.getElementById("history-list"),
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
@@ -99,6 +101,14 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
+  const DEFAULT_PANEL_ORDER = ["stage", "controls", "chart", "bookmarks"];
+  const PANEL_LABELS = {
+    stage: "RSVP Stage",
+    controls: "Controls & Speed",
+    chart: "Speed Curve",
+    bookmarks: "Bookmarks & Notes",
+  };
+  let readerPanelOrder = [...DEFAULT_PANEL_ORDER];
   let showBookmarksBody = true;
   let orpEnabled = true;
   let currentTheme = "dark";
@@ -123,6 +133,74 @@ export function initApp(doc = document, win = window, options = {}) {
       els.toggleChartBtn.textContent = showSpeedChart ? "Hide Graph" : "Show Graph";
       els.toggleChartBtn.setAttribute("aria-expanded", String(showSpeedChart));
     }
+  }
+
+  function normalizePanelOrder(order) {
+    const valid = Array.isArray(order)
+      ? order.filter((id) => DEFAULT_PANEL_ORDER.includes(id))
+      : [];
+    const seen = new Set(valid);
+    for (const id of DEFAULT_PANEL_ORDER) {
+      if (!seen.has(id)) valid.push(id);
+    }
+    return valid;
+  }
+
+  function applyPanelOrder(order) {
+    readerPanelOrder = normalizePanelOrder(order);
+    readerPanelOrder.forEach((id, idx) => {
+      const panel = els.readerScreen?.querySelector(`[data-panel-id="${id}"]`);
+      if (panel) {
+        panel.style.order = String(idx);
+      }
+    });
+    renderLayoutOrderList();
+  }
+
+  function movePanel(id, delta) {
+    const idx = readerPanelOrder.indexOf(id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= readerPanelOrder.length) return;
+    const updated = [...readerPanelOrder];
+    [updated[idx], updated[nextIdx]] = [updated[nextIdx], updated[idx]];
+    applyPanelOrder(updated);
+    void persistPreferences();
+  }
+
+  function renderLayoutOrderList() {
+    if (!els.layoutOrderList) return;
+    els.layoutOrderList.innerHTML = "";
+    readerPanelOrder.forEach((id, idx) => {
+      const li = doc.createElement("li");
+      li.className = "layout-order-item";
+      li.dataset.panelId = id;
+
+      const label = doc.createElement("span");
+      label.textContent = `${idx + 1}. ${PANEL_LABELS[id] || id}`;
+
+      const actions = doc.createElement("div");
+      actions.className = "layout-order-actions";
+
+      const upBtn = doc.createElement("button");
+      upBtn.type = "button";
+      upBtn.className = "btn btn-ghost btn-sm layout-up-btn";
+      upBtn.textContent = "↑";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => movePanel(id, -1));
+
+      const downBtn = doc.createElement("button");
+      downBtn.type = "button";
+      downBtn.className = "btn btn-ghost btn-sm layout-down-btn";
+      downBtn.textContent = "↓";
+      downBtn.disabled = idx === readerPanelOrder.length - 1;
+      downBtn.addEventListener("click", () => movePanel(id, 1));
+
+      actions.appendChild(upBtn);
+      actions.appendChild(downBtn);
+      li.appendChild(label);
+      li.appendChild(actions);
+      els.layoutOrderList.appendChild(li);
+    });
   }
 
   function applyFontScale(scale) {
@@ -445,6 +523,7 @@ export function initApp(doc = document, win = window, options = {}) {
       countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
+      reader_panel_order: readerPanelOrder,
     };
   }
 
@@ -471,6 +550,7 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.togglePhraseChunk) els.togglePhraseChunk.checked = prefs.phrase_chunking_enabled ?? false;
     if (els.toggleSplitLong) els.toggleSplitLong.checked = prefs.split_long_words_enabled ?? false;
     applyFontScale(prefs.font_scale ?? "default");
+    applyPanelOrder(prefs.reader_panel_order ?? DEFAULT_PANEL_ORDER);
     if (els.countdownSelect) {
       els.countdownSelect.value = String(prefs.countdown_seconds ?? 3);
     }
@@ -959,6 +1039,10 @@ export function initApp(doc = document, win = window, options = {}) {
     void persistPreferences();
   });
   els.countdownSelect?.addEventListener("change", () => void persistPreferences());
+  els.resetLayoutBtn?.addEventListener("click", () => {
+    applyPanelOrder(DEFAULT_PANEL_ORDER);
+    void persistPreferences();
+  });
 
   doc.addEventListener("keydown", (event) => {
     if (!els.readerScreen.classList.contains("active")) return;
