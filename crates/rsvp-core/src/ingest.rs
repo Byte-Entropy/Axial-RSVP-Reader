@@ -872,9 +872,233 @@ fn is_bare_arxiv_id(s: &str) -> bool {
         && right.chars().all(|c| c.is_ascii_digit())
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionedSpan {
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+}
+
+fn group_spans_into_lines(mut spans: Vec<PositionedSpan>) -> Vec<String> {
+    if spans.is_empty() {
+        return Vec::new();
+    }
+    // PDF y-axis increases upward -> sort descending by y, then ascending by x
+    spans.sort_by(|a, b| {
+        b.y.partial_cmp(&a.y)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal))
+    });
+
+    let mut lines: Vec<(f32, Vec<PositionedSpan>)> = Vec::new();
+    for sp in spans {
+        if let Some((line_y, row)) = lines.last_mut() {
+            if (*line_y - sp.y).abs() <= 3.5 {
+                row.push(sp);
+                continue;
+            }
+        }
+        lines.push((sp.y, vec![sp]));
+    }
+
+    lines
+        .into_iter()
+        .map(|(_, mut row)| {
+            row.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap_or(std::cmp::Ordering::Equal));
+            row.into_iter()
+                .map(|s| s.text)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// Detects dual-column page layouts from `(x, y)` spans and sorts left column top-to-bottom
+/// before right column top-to-bottom. Single-column pages are sorted top-to-bottom.
+pub fn sort_positioned_spans(spans: &[PositionedSpan], page_width: f32) -> (bool, String) {
+    if spans.is_empty() {
+        return (false, String::new());
+    }
+    let mid = page_width * 0.5;
+    let left_spans: Vec<PositionedSpan> = spans
+        .iter()
+        .filter(|s| s.x < mid * 0.92)
+        .cloned()
+        .collect();
+    let right_spans: Vec<PositionedSpan> = spans
+        .iter()
+        .filter(|s| s.x >= mid * 0.92)
+        .cloned()
+        .collect();
+
+    // Dual-column heuristic: both sides have at least 4 spans and share overlapping vertical bands
+    let is_two_column = if left_spans.len() >= 4 && right_spans.len() >= 4 {
+        let left_min_y = left_spans.iter().map(|s| s.y).fold(f32::INFINITY, f32::min);
+        let left_max_y = left_spans.iter().map(|s| s.y).fold(f32::NEG_INFINITY, f32::max);
+        let right_min_y = right_spans.iter().map(|s| s.y).fold(f32::INFINITY, f32::min);
+        let right_max_y = right_spans.iter().map(|s| s.y).fold(f32::NEG_INFINITY, f32::max);
+        let overlap = left_max_y.min(right_max_y) - left_min_y.max(right_min_y);
+        overlap > 25.0
+    } else {
+        false
+    };
+
+    if !is_two_column {
+        return (false, group_spans_into_lines(spans.to_vec()).join("\n"));
+    }
+
+    // Separate full-width header/title spans sitting above the right column's top y
+    let right_top_y = right_spans
+        .iter()
+        .map(|s| s.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let mut header = Vec::new();
+    let mut left_col = Vec::new();
+    for sp in left_spans {
+        if sp.y > right_top_y + 18.0 {
+            header.push(sp);
+        } else {
+            left_col.push(sp);
+        }
+    }
+
+    let mut out_lines = Vec::new();
+    out_lines.extend(group_spans_into_lines(header));
+    out_lines.extend(group_spans_into_lines(left_col));
+    out_lines.extend(group_spans_into_lines(right_spans));
+    (true, out_lines.join("\n"))
+}
+
+fn pdf_obj_to_f32(obj: &lopdf::Object) -> Option<f32> {
+    match obj {
+        lopdf::Object::Real(v) => Some(*v),
+        lopdf::Object::Integer(v) => Some(*v as f32),
+        _ => None,
+    }
+}
+
+fn extract_pdf_string_bytes(obj: &lopdf::Object) -> String {
+    match obj {
+        lopdf::Object::String(bytes, _) => String::from_utf8_lossy(bytes).to_string(),
+        lopdf::Object::Array(items) => {
+            let mut out = String::new();
+            for item in items {
+                match item {
+                    lopdf::Object::String(bytes, _) => {
+                        out.push_str(&String::from_utf8_lossy(bytes));
+                    }
+                    lopdf::Object::Integer(kern) if *kern < -120 => out.push(' '),
+                    lopdf::Object::Real(kern) if *kern < -120.0 => out.push(' '),
+                    _ => {}
+                }
+            }
+            out
+        }
+        _ => String::new(),
+    }
+}
+
+/// Attempts coordinate-aware two-column PDF extraction via `lopdf`.
+/// Returns `Some(text)` only when dual-column layout is detected and extracted text is cleanly readable.
+fn extract_pdf_two_column_sorted(bytes: &[u8]) -> Option<String> {
+    let doc = lopdf::Document::load_mem(bytes).ok()?;
+    let mut page_texts = Vec::new();
+    let mut any_two_col = false;
+
+    for (_page_num, page_id) in doc.get_pages() {
+        let content_bytes = doc.get_page_content(page_id).ok()?;
+        let content = lopdf::content::Content::decode(&content_bytes).ok()?;
+
+        // Determine page width from MediaBox (fallback 612pt US Letter)
+        let page_width = doc
+            .get_object(page_id)
+            .ok()
+            .and_then(|o| o.as_dict().ok())
+            .and_then(|d| d.get(b"MediaBox").ok())
+            .and_then(|mb| mb.as_array().ok())
+            .and_then(|arr| arr.get(2))
+            .and_then(pdf_obj_to_f32)
+            .unwrap_or(612.0);
+
+        let mut spans = Vec::new();
+        let mut cur_x: f32 = 0.0;
+        let mut cur_y: f32 = 0.0;
+
+        for op in content.operations {
+            match op.operator.as_str() {
+                "BT" => {
+                    cur_x = 0.0;
+                    cur_y = 0.0;
+                }
+                "Tm" if op.operands.len() >= 6 => {
+                    if let (Some(tx), Some(ty)) =
+                        (pdf_obj_to_f32(&op.operands[4]), pdf_obj_to_f32(&op.operands[5]))
+                    {
+                        cur_x = tx;
+                        cur_y = ty;
+                    }
+                }
+                "Td" | "TD" if op.operands.len() >= 2 => {
+                    if let (Some(dx), Some(dy)) =
+                        (pdf_obj_to_f32(&op.operands[0]), pdf_obj_to_f32(&op.operands[1]))
+                    {
+                        cur_x += dx;
+                        cur_y += dy;
+                    }
+                }
+                "Tj" | "TJ" if !op.operands.is_empty() => {
+                    let text = extract_pdf_string_bytes(&op.operands[0]);
+                    let trimmed = text.trim();
+                    if !trimmed.is_empty() {
+                        spans.push(PositionedSpan {
+                            x: cur_x,
+                            y: cur_y,
+                            text: trimmed.to_string(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let (two_col, sorted) = sort_positioned_spans(&spans, page_width);
+        if two_col {
+            any_two_col = true;
+        }
+        if !sorted.is_empty() {
+            page_texts.push(sorted);
+        }
+    }
+
+    if !any_two_col || page_texts.is_empty() {
+        return None;
+    }
+
+    let joined = page_texts.join("\n\n");
+    let total_chars = joined.chars().count();
+    let readable_chars = joined
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || c.is_ascii_punctuation())
+        .count();
+
+    if total_chars >= 80 && (readable_chars as f64 / total_chars as f64) >= 0.85 {
+        Some(joined)
+    } else {
+        None
+    }
+}
+
 pub fn parse_pdf(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {
-    let raw = pdf_extract::extract_text_from_mem(bytes)
-        .map_err(|e| format!("Failed to extract text from PDF: {e}"))?;
+    let raw = extract_pdf_two_column_sorted(bytes).unwrap_or_else(|| {
+        pdf_extract::extract_text_from_mem(bytes).unwrap_or_default()
+    });
+    if raw.trim().is_empty() {
+        return Err("Failed to extract text from PDF (it may be scanned images)".to_string());
+    }
     let detected_arxiv_id = detect_arxiv_id_in_pdf(filename, &raw);
     let denoised = denoise_pdf_text(&raw);
     if denoised.trim().is_empty() {
