@@ -52,6 +52,9 @@ pub struct SessionSnapshot {
     pub target_wpm: u32,
     pub effective_wpm: u32,
     pub current_word: Option<String>,
+    pub current_left: String,
+    pub current_focal: String,
+    pub current_right: String,
     pub section_path: Option<String>,
     pub current_sentence: Option<String>,
     pub speed_samples: Vec<SpeedSample>,
@@ -110,17 +113,31 @@ impl ReaderSession {
     fn sentence_text_at(&self, token_idx: usize) -> Option<String> {
         let tok = self.tokens.get(token_idx)?;
         let s_idx = tok.sentence_idx;
-        let words: Vec<&str> = self
+        let sentence_tokens: Vec<&Token> = self
             .tokens
             .iter()
-            .filter(|t| t.sentence_idx == s_idx && matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge))
-            .map(|t| t.text.as_str())
+            .filter(|t| {
+                t.sentence_idx == s_idx
+                    && matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge)
+            })
             .collect();
-        if words.is_empty() {
-            None
-        } else {
-            Some(words.join(" "))
+        if sentence_tokens.is_empty() {
+            return None;
         }
+        let mut out = String::new();
+        let mut prev_joined = false;
+        for t in sentence_tokens {
+            if !out.is_empty() && !prev_joined {
+                out.push(' ');
+            }
+            if t.joined_next && t.soft_hyphen_split {
+                out.push_str(t.text.trim_end_matches('-'));
+            } else {
+                out.push_str(&t.text);
+            }
+            prev_joined = t.joined_next;
+        }
+        Some(out)
     }
     fn init_soft_start_ramp(&mut self) {
         if self.pacing.soft_start_enabled && self.pacing.soft_start_words > 0 {
@@ -426,6 +443,14 @@ impl ReaderSession {
         };
         let current_tok = self.tokens.get(lookup_idx);
         let current_word = current_tok.map(|t| t.text.clone());
+        let (current_left, current_focal, current_right) = match current_tok {
+            Some(tok) if self.orp_enabled && tok.kind == TokenKind::Word => {
+                let parts = split_orp(&tok.text);
+                (parts.left, parts.focal, parts.right)
+            }
+            Some(tok) => (String::new(), tok.text.clone(), String::new()),
+            None => (String::new(), String::new(), String::new()),
+        };
         let section_path = current_tok.and_then(|t| t.section_path.clone());
         let current_sentence = if self.tokens.is_empty() {
             None
@@ -439,6 +464,9 @@ impl ReaderSession {
             target_wpm: self.target_wpm,
             effective_wpm: self.effective_wpm,
             current_word,
+            current_left,
+            current_focal,
+            current_right,
             section_path,
             current_sentence,
             speed_samples: self.speed_samples.clone(),

@@ -200,7 +200,14 @@ export function initApp(doc = document, win = window, options = {}) {
       els.pauseBtn.textContent = "Resume";
       els.readerStateLabel.textContent = "Paused";
       els.headerStatus.textContent = "Paused";
-      setWordText("", snap.current_word ? snap.current_word : "Paused", "", false);
+      if (snap.current_word) {
+        const left = snap.current_left ?? "";
+        const focal = snap.current_focal || snap.current_word;
+        const right = snap.current_right ?? "";
+        setWordText(left, focal, right, orpEnabled);
+      } else {
+        setWordText("", "Paused", "", false);
+      }
     } else if (currentStateKind === "finished") {
       els.pauseBtn.textContent = "Pause";
       els.readerStateLabel.textContent = "Finished";
@@ -443,7 +450,10 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.state?.kind === "paused"
     );
     if (snap.state?.kind === "paused" && snap.current_word) {
-      setWordText("", snap.current_word, "", false);
+      const left = snap.current_left ?? "";
+      const focal = snap.current_focal || snap.current_word;
+      const right = snap.current_right ?? "";
+      setWordText(left, focal, right, orpEnabled);
     }
   }
 

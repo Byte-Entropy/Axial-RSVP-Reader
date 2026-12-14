@@ -141,10 +141,19 @@ fn is_vowel(c: char) -> bool {
     )
 }
 
-fn split_long_segment(seg: &str, max_len: usize) -> Vec<String> {
+fn is_latex_or_code_token(s: &str) -> bool {
+    s.starts_with('\\')
+        || s.contains('{')
+        || s.contains('}')
+        || s.contains('_')
+        || s.contains('^')
+        || s.contains('$')
+}
+
+fn split_long_segment(seg: &str, max_len: usize) -> Vec<(String, bool)> {
     let chars: Vec<char> = seg.chars().collect();
     if chars.len() <= max_len {
-        return vec![seg.to_string()];
+        return vec![(seg.to_string(), false)];
     }
 
     let mut chunks = Vec::new();
@@ -154,7 +163,7 @@ fn split_long_segment(seg: &str, max_len: usize) -> Vec<String> {
     while start < chars.len() {
         let remaining = chars.len() - start;
         if remaining <= max_len {
-            chunks.push(chars[start..].iter().collect());
+            chunks.push((chars[start..].iter().collect(), false));
             break;
         }
 
@@ -176,10 +185,11 @@ fn split_long_segment(seg: &str, max_len: usize) -> Vec<String> {
         }
 
         let mut piece: String = chars[start..split_at].iter().collect();
-        if !piece.ends_with('-') {
+        let added_soft_hyphen = !piece.ends_with('-');
+        if added_soft_hyphen {
             piece.push('-');
         }
-        chunks.push(piece);
+        chunks.push((piece, added_soft_hyphen));
         start = split_at;
     }
 
@@ -191,7 +201,10 @@ fn split_compound_words(tokens: Vec<Token>, threshold: usize) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
 
     for tok in tokens {
-        if tok.kind != TokenKind::Word || tok.char_len < limit {
+        if tok.kind != TokenKind::Word
+            || tok.char_len < limit
+            || is_latex_or_code_token(&tok.text)
+        {
             out.push(tok);
             continue;
         }
@@ -218,13 +231,13 @@ fn split_compound_words(tokens: Vec<Token>, threshold: usize) -> Vec<Token> {
             vec![tok.text.clone()]
         };
 
-        let mut final_parts = Vec::new();
+        let mut final_parts: Vec<(String, bool)> = Vec::new();
         for part in raw_parts {
             final_parts.extend(split_long_segment(&part, limit));
         }
 
         let total_parts = final_parts.len();
-        for (idx, piece) in final_parts.into_iter().enumerate() {
+        for (idx, (piece, soft_hyphen)) in final_parts.into_iter().enumerate() {
             let is_last = idx + 1 == total_parts;
             let mut sub = tok.clone();
             sub.text = piece;
@@ -234,6 +247,8 @@ fn split_compound_words(tokens: Vec<Token>, threshold: usize) -> Vec<Token> {
             } else {
                 PunctuationKind::None
             };
+            sub.joined_next = !is_last;
+            sub.soft_hyphen_split = soft_hyphen;
             out.push(sub);
         }
     }
@@ -252,6 +267,9 @@ fn chunk_phrases(tokens: Vec<Token>) -> Vec<Token> {
             if a.kind == TokenKind::Word
                 && b.kind == TokenKind::Word
                 && a.punctuation == PunctuationKind::None
+                && !a.joined_next
+                && !is_latex_or_code_token(&a.text)
+                && !is_latex_or_code_token(&b.text)
                 && a.sentence_idx == b.sentence_idx
                 && a.paragraph_idx == b.paragraph_idx
             {

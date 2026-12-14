@@ -835,7 +835,8 @@ pub fn parse_pdf(bytes: &[u8]) -> Result<ParsedDocument, String> {
 }
 
 /// Strips repeated running headers/footers (lines occurring >= 3 times),
-/// standalone page numbers, and trailing References/Bibliography sections from PDF text.
+/// standalone page numbers, arXiv/conference boilerplate (e.g. Google attribution,
+/// Equal contribution footnotes, arXiv side stamps), and trailing References/Bibliography sections.
 pub fn denoise_pdf_text(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().map(str::trim).collect();
     let mut freq: HashMap<&str, usize> = HashMap::new();
@@ -846,10 +847,28 @@ pub fn denoise_pdf_text(raw: &str) -> String {
     }
 
     let mut out = Vec::new();
+    let mut skipping_attribution = false;
     for &line in &lines {
         let lower = line.to_ascii_lowercase();
         if matches!(lower.as_str(), "references" | "bibliography" | "works cited") {
             break;
+        }
+        if lower.contains("provided proper attribution is provided") {
+            skipping_attribution = true;
+            continue;
+        }
+        if skipping_attribution {
+            if lower.contains("scholarly works") || line.is_empty() {
+                skipping_attribution = false;
+            }
+            continue;
+        }
+        if lower.contains("equal contribution")
+            || lower.starts_with("arxiv:")
+            || lower.starts_with("preprint. under review")
+            || lower.starts_with("published as a conference paper at")
+        {
+            continue;
         }
         if !line.is_empty() && line.chars().all(|c| c.is_ascii_digit()) {
             continue; // standalone page number
