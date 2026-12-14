@@ -1,6 +1,37 @@
+mod commands;
+
+use std::sync::Mutex;
+
+use commands::AppState;
+use rsvp_core::service::AppService;
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("UltraSpeedReader"));
+            app.manage(AppState(Mutex::new(AppService::new(data_dir))));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::load_config,
+            commands::save_preferences,
+            commands::load_history_text,
+            commands::delete_history_item,
+            commands::start_session,
+            commands::tick_countdown,
+            commands::next_word,
+            commands::pause_session,
+            commands::resume_session,
+            commands::stop_session,
+            commands::set_wpm,
+            commands::step_word,
+            commands::get_snapshot,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running UltraSpeedReader");
 }
