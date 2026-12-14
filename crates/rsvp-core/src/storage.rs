@@ -24,6 +24,12 @@ pub struct UserPreferences {
     pub theme: String,
     #[serde(default = "default_true")]
     pub show_speed_chart: bool,
+    #[serde(default)]
+    pub filter_academic_noise: bool,
+    #[serde(default)]
+    pub phrase_chunking_enabled: bool,
+    #[serde(default)]
+    pub split_long_words_enabled: bool,
 }
 
 fn default_true() -> bool {
@@ -48,6 +54,9 @@ impl Default for UserPreferences {
             soft_start_words: 15,
             theme: default_theme(),
             show_speed_chart: true,
+            filter_academic_noise: false,
+            phrase_chunking_enabled: false,
+            split_long_words_enabled: false,
         }
     }
 }

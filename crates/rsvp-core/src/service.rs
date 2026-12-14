@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::pacer::PacingConfig;
+use crate::scientific::ScientificConfig;
 use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
 use crate::storage::{AppConfig, HistoryEntry, Storage, UserPreferences};
 
@@ -32,6 +33,12 @@ impl AppService {
             },
             cfg.preferences.orp_enabled,
         );
+        session.configure_scientific(ScientificConfig {
+            filter_academic_noise: cfg.preferences.filter_academic_noise,
+            phrase_chunking_enabled: cfg.preferences.phrase_chunking_enabled,
+            split_long_words_enabled: cfg.preferences.split_long_words_enabled,
+            long_word_split_threshold: 14,
+        });
         Self { storage, session }
     }
 
@@ -50,6 +57,12 @@ impl AppService {
             },
             cfg.preferences.orp_enabled,
         );
+        self.session.configure_scientific(ScientificConfig {
+            filter_academic_noise: cfg.preferences.filter_academic_noise,
+            phrase_chunking_enabled: cfg.preferences.phrase_chunking_enabled,
+            split_long_words_enabled: cfg.preferences.split_long_words_enabled,
+            long_word_split_threshold: 14,
+        });
         Ok(cfg)
     }
 
