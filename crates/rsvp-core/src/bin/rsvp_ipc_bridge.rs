@@ -77,6 +77,13 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let doc = service.ingest_file(filename, &bytes)?;
             Ok(serde_json::to_value(doc).unwrap())
         }
+        "fetch_source" => {
+            let input = req.args["input"]
+                .as_str()
+                .ok_or_else(|| "missing input".to_string())?;
+            let res = service.fetch_source(input)?;
+            Ok(serde_json::to_value(res).unwrap())
+        }
         other => Err(format!("unknown command: {other}")),
     }
 }

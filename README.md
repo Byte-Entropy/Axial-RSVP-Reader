@@ -1,33 +1,42 @@
 # UltraSpeedReader
 
-A fast, low-footprint, dark-mode **RSVP (Rapid Serial Visual Presentation)** speed reading application built with **Tauri v2** (Rust backend + minimal vanilla HTML/CSS/JS frontend — zero Electron, zero frontend frameworks).
+A fast, low-footprint, structure-aware **RSVP (Rapid Serial Visual Presentation)** speed reading application built with **Tauri v2** (Rust backend + minimal vanilla HTML/CSS/JS frontend — zero Electron, zero frontend frameworks).
 
 ## Features
 
-- **Dark-Mode-First UI:** High-contrast OLED-friendly palette built for comfortable high-WPM reading on desktop and mobile screens.
-- **Visual Anchoring (ORP) & Centered Lettering:** Splits each word at its Optimal Recognition Point, highlights the focal letter in red, and pins it to a fixed horizontal center crosshair so your eyes never move.
-- **Logarithmic Soft Start:** Smoothly ramps reading speed logarithmically from 40% to 100% of your target WPM over the opening words (and gently re-ramps after resuming from a pause).
-- **Punctuation Pacing:** Applies natural reading pauses on sentence endings (`. ! ?`), clause breaks (`; :`), commas (`, —`), and long words (`9+` chars).
-- **Live Speed Chart:** Real-time inline SVG graph displaying your effective WPM curve (soft-start ramp and live slider adjustments).
-- **Smart Resume & History:** Deduplicates texts via SHA-256, saves reading progress atomically on pause/stop/finish, keeps up to 10 recent texts, and cleans up orphaned files automatically.
-- **Keyboard Shortcuts:**
-  - `Space` — Pause / Resume
-  - `←` / `→` — Step back / forward 5 words
-  - `↑` / `↓` — Increase / decrease WPM by 20
-  - `Esc` — Stop and return to Settings
+### Reading Engine & Scientific Pacing
+- **Visual Anchoring (ORP) & Centered Lettering:** Splits each word at its Optimal Recognition Point, highlights the focal letter in coral-red, and pins it to a fixed horizontal center crosshair (nudging off spaces for multi-word chunks).
+- **Asymmetric Live Speed Ramping & Soft Start:** Smoothly ramps speed logarithmically from 40% to 100% on start/resume and ramps smoothly upward on live speed increases — while bumping speed **down** takes effect immediately.
+- **Punctuation Pacing:** Applies natural pauses on sentence endings (`. ! ?`), clause breaks (`; :`), commas (`, —`), and long words (`9+` chars).
+- **Speed-Dip Recovery:** Stepping backward automatically dips WPM by 20% and ramps smoothly back up over the next 12 words so you can re-parse dense clauses cleanly.
+- **Navigation & Ambient Context:**
+  - Sentence (`Ctrl+←/→` or `[` / `]`) and paragraph (`Ctrl+Shift+←/→` or `{` / `}`) rewind/skip.
+  - Low-contrast section breadcrumb above the stage + faint full-sentence preview when paused.
+- **Scientific & Academic Reading Mode:**
+  - **Smart Citation Filtering:** Turns inline academic noise (`[14, 15]`, `(Smith et al., 2024)`, `(Fig. 2)`) into brief low-contrast pill badges (while preserving sentence-ending pauses).
+  - **Multi-Word Phrase Chunking:** Groups short filler pairs (`"in the"`, `"due to"`, `"of a"`) into single frames.
+  - **Compound & Hyphenated Splitting:** Splits long words (`14+` chars) at hyphen or syllable boundaries to keep them inside the central fixation span.
+  - **Math & Table Quarantine Cards:** Auto-pauses on display math blocks (`$$...$$`, `\begin{equation}`) and tables so you can inspect them cleanly and press `Space` to resume.
+  - **Micro-Summary Section Checkpoints:** Briefly auto-pauses at major section transitions with extracted key terms from the completed section.
 
-## Architecture
+### Input Formats & Fast Ingestion
+- **Local Files (Import or Drag-and-Drop):** `.txt`, `.md`, `.tex` (with `\newcommand` expansion), `.html` / `.mhtml` (Readability-style layout de-noising), `.epub`, `.docx`, `.rtf`, `.pdf` (with running header/footer, page-number, and References stripping), and DRM-free `.mobi` / `.azw3`.
+- **URLs, arXiv, DOI & RSS Feeds:** Paste a web URL, arXiv ID (`2401.12345`), DOI (`10.1038/...`), or RSS/Atom feed URL into the source bar (or press `Ctrl+V` anywhere on the Settings screen).
+- **Browser Bookmarklet:** See `extensions/bookmarklet.js` to clip clean main-article prose from any browser tab straight to your clipboard for instant `Ctrl+V` reading.
 
-```text
-UltraSpeedReader/
-├── crates/rsvp-core/      # Pure-Rust RSVP engine (tokenizer, ORP, pacer, state machine, storage)
-├── src-tauri/             # Thin Tauri v2 desktop & mobile native shell
-├── src/                   # Zero-framework vanilla HTML/CSS/JS dark-mode frontend
-├── tests/                 # Frontend unit tests & full-app E2E tests (wired to real Rust core)
-├── dependencies/          # requirements.txt + Linux & Windows build/setup scripts
-├── Launch_UltraSpeedReader.sh   # Portable Linux no-terminal launcher
-└── Launch_UltraSpeedReader.vbs  # Portable Windows no-terminal launcher
-```
+### UI & Focus
+- **Material 2 / Material 3 Neutral Dark (`#121212`) & Light Themes** with a persisted top-bar toggle.
+- **Theatre Mode (Focus View):** Smoothly fades in a radial vignette and dims peripheral chrome once reading goes live; hovering controls restores them and pausing fades the vignette out.
+- **Hideable Live Speed Chart:** Inline SVG speed curve showing soft-start ramps and live adjustments, with a persisted **Hide / Show Graph** toggle.
+- **Smart Resume & History:** SHA-256 deduplicated atomic history (up to 10 texts) with automatic orphan cleanup.
+
+## Keyboard Shortcuts
+- `Space` — Pause / Resume (or dismiss Quarantine/Checkpoint card)
+- `←` / `→` — Step back / forward 5 words
+- `Ctrl+←` / `Ctrl+→` or `[` / `]` — Previous / next sentence
+- `Ctrl+Shift+←` / `Ctrl+Shift+→` or `{` / `}` — Previous / next paragraph
+- `↑` / `↓` — Increase / decrease WPM by 20
+- `Esc` — Stop and return to Settings
 
 ## Quick Start
 
@@ -41,20 +50,16 @@ UltraSpeedReader/
 
 ## Running Tests
 
-UltraSpeedReader uses a 3-tier test pyramid:
-
 ```bash
-# Tier 1 & 2: Rust unit tests + storage/session/IPC-bridge integration tests
+# Rust unit, integration, ingestion, scientific, quarantine, and remote resolver tests
 cargo test -p rsvp-core
 
-# Tier 1 & 3: Frontend unit tests + Full-App E2E tests (real src/ DOM + compiled Rust core)
+# Frontend unit tests + Full-App E2E tests (real src/ DOM + compiled Rust core)
 npm install
 npm test
 ```
 
 ## Mobile Builds (Android `.aab` / iOS `.ipa`)
-
-Because UltraSpeedReader uses Tauri v2 with a mobile-ready entry point (`src-tauri/src/lib.rs`), native mobile packages can be compiled from the same codebase once the Tauri v2 CLI and mobile SDKs are installed:
 
 ```bash
 cargo install tauri-cli --version "^2"

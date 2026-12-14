@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use rsvp_core::ingest::ParsedDocument;
+use rsvp_core::remote::RemoteResult;
 use rsvp_core::service::{AppService, LoadedHistoryText};
 use rsvp_core::session::{SessionSnapshot, WordFrame};
 use rsvp_core::storage::{AppConfig, UserPreferences};
@@ -113,4 +114,9 @@ pub fn ingest_file(
     bytes: Vec<u8>,
 ) -> Result<ParsedDocument, String> {
     lock_service(&state)?.ingest_file(&filename, &bytes)
+}
+
+#[tauri::command]
+pub fn fetch_source(state: State<'_, AppState>, input: String) -> Result<RemoteResult, String> {
+    lock_service(&state)?.fetch_source(&input)
 }

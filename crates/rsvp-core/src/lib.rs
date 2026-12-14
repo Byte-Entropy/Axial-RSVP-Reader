@@ -3,6 +3,7 @@
 pub mod ingest;
 pub mod orp;
 pub mod pacer;
+pub mod remote;
 pub mod scientific;
 pub mod service;
 pub mod session;

@@ -228,6 +228,45 @@ body.theatre-active .theatre-vignette {
   gap: 8px;
 }
 
+.source-fetch-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.source-input {
+  width: 100%;
+  background: var(--bg-surface-recessed);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 150ms ease;
+}
+
+.source-input:focus {
+  border-color: var(--accent-primary);
+}
+
+.surface-card.drag-over {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary-soft), var(--shadow-elevated);
+}
+
+.feed-queue {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-surface-recessed);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
 .text-area {
   width: 100%;
   background: var(--bg-surface-recessed);
