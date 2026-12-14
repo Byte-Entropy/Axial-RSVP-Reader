@@ -46,6 +46,13 @@ pub struct SpeedSample {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentenceWordSpan {
+    pub index: usize,
+    pub text: String,
+    pub is_current: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSnapshot {
     pub state: ReaderState,
     pub index: usize,
@@ -58,6 +65,7 @@ pub struct SessionSnapshot {
     pub current_right: String,
     pub section_path: Option<String>,
     pub current_sentence: Option<String>,
+    pub current_sentence_tokens: Vec<SentenceWordSpan>,
     pub speed_samples: Vec<SpeedSample>,
 }
 
@@ -115,34 +123,67 @@ impl ReaderSession {
         self.ramp_total_steps = SPEED_DIP_RAMP_WORDS;
     }
 
-    fn sentence_text_at(&self, token_idx: usize) -> Option<String> {
-        let tok = self.tokens.get(token_idx)?;
+    fn sentence_word_spans_at(&self, token_idx: usize) -> Vec<SentenceWordSpan> {
+        let Some(tok) = self.tokens.get(token_idx) else {
+            return Vec::new();
+        };
         let s_idx = tok.sentence_idx;
-        let sentence_tokens: Vec<&Token> = self
-            .tokens
-            .iter()
-            .filter(|t| {
-                t.sentence_idx == s_idx
-                    && matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge)
-            })
-            .collect();
-        if sentence_tokens.is_empty() {
-            return None;
-        }
-        let mut out = String::new();
-        let mut prev_joined = false;
-        for t in sentence_tokens {
-            if !out.is_empty() && !prev_joined {
-                out.push(' ');
+        let mut spans: Vec<SentenceWordSpan> = Vec::new();
+        let mut i = 0;
+
+        while i < self.tokens.len() {
+            let t = &self.tokens[i];
+            if t.sentence_idx != s_idx
+                || !matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge)
+            {
+                i += 1;
+                continue;
             }
-            if t.joined_next && t.soft_hyphen_split {
-                out.push_str(t.text.trim_end_matches('-'));
-            } else {
-                out.push_str(&t.text);
+            let start_idx = i;
+            let mut combined = String::new();
+            let mut is_current = false;
+
+            loop {
+                let cur = &self.tokens[i];
+                if i == token_idx {
+                    is_current = true;
+                }
+                if cur.joined_next && cur.soft_hyphen_split {
+                    combined.push_str(cur.text.trim_end_matches('-'));
+                } else {
+                    combined.push_str(&cur.text);
+                }
+                let keep_joining = cur.joined_next
+                    && i + 1 < self.tokens.len()
+                    && self.tokens[i + 1].sentence_idx == s_idx;
+                i += 1;
+                if !keep_joining {
+                    break;
+                }
             }
-            prev_joined = t.joined_next;
+
+            spans.push(SentenceWordSpan {
+                index: start_idx,
+                text: combined,
+                is_current,
+            });
         }
-        Some(out)
+        spans
+    }
+
+    fn sentence_text_at(&self, token_idx: usize) -> Option<String> {
+        let spans = self.sentence_word_spans_at(token_idx);
+        if spans.is_empty() {
+            None
+        } else {
+            Some(
+                spans
+                    .into_iter()
+                    .map(|s| s.text)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        }
     }
     fn init_soft_start_ramp(&mut self) {
         if self.pacing.soft_start_enabled && self.pacing.soft_start_words > 0 {
@@ -352,6 +393,23 @@ impl ReaderSession {
         self.snapshot()
     }
 
+    pub fn jump_to_index(&mut self, target: usize) -> SessionSnapshot {
+        if self.tokens.is_empty() {
+            return self.snapshot();
+        }
+        let clamped = target.min(self.tokens.len() - 1);
+        let moved_backward = clamped < self.displayed_index.unwrap_or(self.index);
+        self.index = clamped;
+        self.displayed_index = Some(clamped);
+        if moved_backward {
+            self.trigger_speed_dip_recovery();
+        }
+        if self.state == ReaderState::Finished {
+            self.state = ReaderState::Paused;
+        }
+        self.snapshot()
+    }
+
     pub fn step_word(&mut self, delta: isize) -> SessionSnapshot {
         if self.tokens.is_empty() {
             return self.snapshot();
@@ -477,10 +535,21 @@ impl ReaderSession {
             None => (String::new(), String::new(), String::new()),
         };
         let section_path = current_tok.and_then(|t| t.section_path.clone());
-        let current_sentence = if self.tokens.is_empty() {
+        let current_sentence_tokens = if self.tokens.is_empty() {
+            Vec::new()
+        } else {
+            self.sentence_word_spans_at(lookup_idx)
+        };
+        let current_sentence = if current_sentence_tokens.is_empty() {
             None
         } else {
-            self.sentence_text_at(lookup_idx)
+            Some(
+                current_sentence_tokens
+                    .iter()
+                    .map(|s| s.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
         };
         SessionSnapshot {
             state: self.state,
@@ -494,6 +563,7 @@ impl ReaderSession {
             current_right,
             section_path,
             current_sentence,
+            current_sentence_tokens,
             speed_samples: self.speed_samples.clone(),
         }
     }

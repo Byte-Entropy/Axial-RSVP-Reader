@@ -16,7 +16,6 @@
         <h1>UltraSpeedReader</h1>
       </div>
       <div class="header-actions">
-        <span class="status-pill" id="header-status">Ready</span>
         <button
           id="theme-toggle-btn"
           type="button"
@@ -188,13 +187,22 @@
     </main>
 
     <!-- Reader Screen -->
-    <main id="reader-screen" class="screen" aria-label="RSVP Reader">
+    <main id="reader-screen" class="screen" data-state="idle" aria-label="RSVP Reader">
       <section class="surface-card reader-stage">
         <div class="progress-meta">
           <span id="progress-label" class="progress-text">0 / 0 (0%)</span>
           <span id="live-wpm-badge" class="badge">260 WPM</span>
         </div>
-        <div class="progress-track" aria-hidden="true">
+        <div
+          id="progress-track"
+          class="progress-track interactive"
+          role="slider"
+          tabindex="0"
+          aria-label="Reading progress — click to seek"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+        >
           <div id="progress-bar" class="progress-fill" style="width: 0%"></div>
         </div>
 
@@ -221,19 +229,22 @@
         </div>
 
         <div class="reader-status-row">
-          <span id="reader-state-label" class="muted">Ready</span>
-          <span class="shortcuts-hint muted">Space: Pause · ←/→: Step · [/]: Sentence · {/}: Paragraph · ↑/↓: WPM · Esc: Back</span>
+          <span class="shortcuts-hint muted">Space: Pause · ,/.: ±1 · ←/→: ±5 · [/]: Sent · {/}: Para · ↑/↓: WPM · Esc: Back</span>
         </div>
       </section>
 
       <section class="surface-card reader-controls">
         <div class="button-row">
+          <button id="step-para-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous paragraph (Ctrl+Shift+Left or {)">« Para</button>
           <button id="step-sent-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous sentence (Ctrl+Left or [)">« Sent</button>
-          <button id="step-back-btn" type="button" class="btn btn-tonal">← Back 5</button>
+          <button id="step-prev1-btn" type="button" class="btn btn-tonal btn-sm" title="Step back 1 word (,)">-1</button>
+          <button id="step-back-btn" type="button" class="btn btn-tonal btn-sm" title="Step back 5 words (Left)">← 5</button>
           <button id="pause-btn" type="button" class="btn btn-primary btn-transport">Pause</button>
-          <button id="step-fwd-btn" type="button" class="btn btn-tonal">Forward 5 →</button>
+          <button id="step-fwd-btn" type="button" class="btn btn-tonal btn-sm" title="Step forward 5 words (Right)">5 →</button>
+          <button id="step-next1-btn" type="button" class="btn btn-tonal btn-sm" title="Step forward 1 word (.)">+1</button>
           <button id="step-sent-fwd-btn" type="button" class="btn btn-ghost btn-sm" title="Next sentence (Ctrl+Right or ])">Sent »</button>
-          <button id="stop-btn" type="button" class="btn btn-danger">Stop / Back</button>
+          <button id="step-para-fwd-btn" type="button" class="btn btn-ghost btn-sm" title="Next paragraph (Ctrl+Shift+Right or })">Para »</button>
+          <button id="stop-btn" type="button" class="btn btn-danger btn-sm">Stop / Back</button>
         </div>
 
         <div class="speed-control-row">

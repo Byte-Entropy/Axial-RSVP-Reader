@@ -103,6 +103,11 @@ pub fn step_paragraph(state: State<'_, AppState>, delta: isize) -> Result<Sessio
 }
 
 #[tauri::command]
+pub fn jump_to_index(state: State<'_, AppState>, index: usize) -> Result<SessionSnapshot, String> {
+    Ok(lock_service(&state)?.jump_to_index(index))
+}
+
+#[tauri::command]
 pub fn get_snapshot(state: State<'_, AppState>) -> Result<SessionSnapshot, String> {
     Ok(lock_service(&state)?.get_snapshot())
 }

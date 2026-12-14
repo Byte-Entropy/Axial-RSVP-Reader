@@ -644,15 +644,28 @@ body.theatre-active .shortcuts-hint {
 
 .progress-track {
   width: 100%;
-  height: 6px;
+  height: 7px;
   background: var(--bg-surface-recessed);
   border-radius: 999px;
   overflow: hidden;
+  transition: height 140ms ease, box-shadow 140ms ease;
+}
+
+.progress-track.interactive {
+  cursor: pointer;
+}
+
+.progress-track.interactive:hover,
+.progress-track.interactive:focus-visible {
+  height: 11px;
+  box-shadow: 0 0 0 2px var(--accent-primary-soft);
+  outline: none;
 }
 
 .progress-fill {
   height: 100%;
   background: var(--accent-primary);
+  border-radius: 999px;
   transition: width 80ms linear;
 }
 
@@ -674,13 +687,42 @@ body.theatre-active .shortcuts-hint {
 }
 
 .paused-sentence-preview {
-  font-size: 0.84rem;
-  line-height: 1.45;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+  font-size: 0.86rem;
+  line-height: 1.5;
   color: var(--text-muted);
   background: var(--bg-surface-recessed);
   border-left: 2px solid var(--accent-primary);
-  padding: 6px 10px;
+  padding: 8px 10px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.preview-word {
+  background: transparent;
+  border: none;
+  padding: 1px 4px;
+  margin: 0;
+  border-radius: 4px;
+  font: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 130ms ease, background-color 130ms ease, font-weight 130ms ease, transform 80ms ease;
+}
+
+.preview-word:hover,
+.preview-word:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+  font-weight: 600;
+  outline: none;
+}
+
+.preview-word.is-current {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  font-weight: 700;
 }
 
 .rsvp-viewport {
@@ -819,7 +861,7 @@ body.theatre-active .shortcuts-hint {
 
 .reader-status-row {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
