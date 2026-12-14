@@ -52,6 +52,13 @@ pub struct SentenceWordSpan {
     pub is_current: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SessionStats {
+    pub words_read: usize,
+    pub average_wpm: u32,
+    pub elapsed_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionSnapshot {
     pub state: ReaderState,
@@ -67,6 +74,7 @@ pub struct SessionSnapshot {
     pub current_sentence: Option<String>,
     pub current_sentence_tokens: Vec<SentenceWordSpan>,
     pub speed_samples: Vec<SpeedSample>,
+    pub stats: SessionStats,
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +94,8 @@ pub struct ReaderSession {
     ramp_step: usize,
     ramp_total_steps: usize,
     speed_samples: Vec<SpeedSample>,
+    words_read: usize,
+    elapsed_ms: u64,
 }
 
 impl Default for ReaderSession {
@@ -112,6 +122,8 @@ impl ReaderSession {
             ramp_step: 0,
             ramp_total_steps: 0,
             speed_samples: Vec::new(),
+            words_read: 0,
+            elapsed_ms: 0,
         }
     }
 
@@ -255,6 +267,8 @@ impl ReaderSession {
         };
         self.init_soft_start_ramp();
         self.speed_samples.clear();
+        self.words_read = 0;
+        self.elapsed_ms = 0;
 
         Ok(self.snapshot())
     }
@@ -317,6 +331,8 @@ impl ReaderSession {
             wpm: eff_wpm,
         });
         self.displayed_index = Some(current_idx);
+        self.words_read += 1;
+        self.elapsed_ms += delay_ms;
         self.index += 1;
 
         // Auto-pause on MathCard, TableCard, or SectionCheckpoint so the user can inspect at their own pace
@@ -551,6 +567,11 @@ impl ReaderSession {
                     .join(" "),
             )
         };
+        let average_wpm = if self.elapsed_ms > 0 && self.words_read > 0 {
+            ((self.words_read as f64 * 60_000.0) / self.elapsed_ms as f64).round() as u32
+        } else {
+            self.effective_wpm
+        };
         SessionSnapshot {
             state: self.state,
             index: self.index,
@@ -565,6 +586,11 @@ impl ReaderSession {
             current_sentence,
             current_sentence_tokens,
             speed_samples: self.speed_samples.clone(),
+            stats: SessionStats {
+                words_read: self.words_read,
+                average_wpm,
+                elapsed_ms: self.elapsed_ms,
+            },
         }
     }
 }
