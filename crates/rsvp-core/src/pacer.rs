@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::tokenizer::{PunctuationKind, Token};
+use crate::tokenizer::{PunctuationKind, Token, TokenKind};
 
 pub const MIN_WPM: u32 = 50;
 pub const MAX_WPM: u32 = 1500;
@@ -72,6 +72,9 @@ pub fn ramp_wpm(from_wpm: u32, to_wpm: u32, step: usize, total_steps: usize) -> 
 /// punctuation and long-word multipliers when `punctuation_pacing_enabled` is true.
 pub fn word_delay_ms(token: &Token, eff_wpm: u32, cfg: &PacingConfig) -> u64 {
     let base = base_delay_ms(eff_wpm) as f64;
+    if token.kind == TokenKind::CitationBadge {
+        return (base * 0.35).round().max(40.0) as u64;
+    }
     if !cfg.punctuation_pacing_enabled {
         return base.round() as u64;
     }

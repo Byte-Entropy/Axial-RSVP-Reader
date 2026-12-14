@@ -24,6 +24,9 @@ export function initApp(doc = document, win = window, options = {}) {
     toggleOrp: doc.getElementById("toggle-orp"),
     toggleSoftStart: doc.getElementById("toggle-soft-start"),
     togglePunctuation: doc.getElementById("toggle-punctuation"),
+    toggleNoiseFilter: doc.getElementById("toggle-noise-filter"),
+    togglePhraseChunk: doc.getElementById("toggle-phrase-chunk"),
+    toggleSplitLong: doc.getElementById("toggle-split-long"),
     historyList: doc.getElementById("history-list"),
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
@@ -119,8 +122,9 @@ export function initApp(doc = document, win = window, options = {}) {
     els.readerScreen.classList.toggle("active", isReader);
   }
 
-  function setWordText(left, focal, right, useOrpLayout = false) {
-    els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout));
+  function setWordText(left, focal, right, useOrpLayout = false, isCitationBadge = false) {
+    els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout) && !isCitationBadge);
+    els.wordDisplay.classList.toggle("citation-badge", Boolean(isCitationBadge));
     els.wordLeft.textContent = left;
     els.wordFocal.textContent = focal;
     els.wordRight.textContent = right;
@@ -198,6 +202,9 @@ export function initApp(doc = document, win = window, options = {}) {
       soft_start_words: softStartWords,
       theme: currentTheme,
       show_speed_chart: showSpeedChart,
+      filter_academic_noise: Boolean(els.toggleNoiseFilter?.checked ?? false),
+      phrase_chunking_enabled: Boolean(els.togglePhraseChunk?.checked ?? false),
+      split_long_words_enabled: Boolean(els.toggleSplitLong?.checked ?? false),
     };
   }
 
@@ -218,6 +225,9 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.toggleOrp) els.toggleOrp.checked = orpEnabled;
     if (els.toggleSoftStart) els.toggleSoftStart.checked = prefs.soft_start_enabled ?? true;
     if (els.togglePunctuation) els.togglePunctuation.checked = prefs.punctuation_pacing_enabled ?? true;
+    if (els.toggleNoiseFilter) els.toggleNoiseFilter.checked = prefs.filter_academic_noise ?? false;
+    if (els.togglePhraseChunk) els.togglePhraseChunk.checked = prefs.phrase_chunking_enabled ?? false;
+    if (els.toggleSplitLong) els.toggleSplitLong.checked = prefs.split_long_words_enabled ?? false;
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
     return cfg;
@@ -291,7 +301,8 @@ export function initApp(doc = document, win = window, options = {}) {
     currentStateKind = frame.state?.kind ?? "playing";
     setTheatreMode(currentStateKind === "playing");
     updateAmbientContext(frame.section_path, frame.current_sentence, false);
-    setWordText(frame.left, frame.focal, frame.right, orpEnabled);
+    const isBadge = frame.kind === "citation_badge";
+    setWordText(frame.left, frame.focal, frame.right, orpEnabled && !isBadge, isBadge);
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
     els.readerStateLabel.textContent = "Reading";
@@ -448,6 +459,9 @@ export function initApp(doc = document, win = window, options = {}) {
   els.toggleOrp?.addEventListener("change", () => void persistPreferences());
   els.toggleSoftStart?.addEventListener("change", () => void persistPreferences());
   els.togglePunctuation?.addEventListener("change", () => void persistPreferences());
+  els.toggleNoiseFilter?.addEventListener("change", () => void persistPreferences());
+  els.togglePhraseChunk?.addEventListener("change", () => void persistPreferences());
+  els.toggleSplitLong?.addEventListener("change", () => void persistPreferences());
 
   doc.addEventListener("keydown", (event) => {
     if (!els.readerScreen.classList.contains("active")) return;

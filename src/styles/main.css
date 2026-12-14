@@ -635,6 +635,17 @@ body.theatre-active .shortcuts-hint {
   color: var(--text-primary);
 }
 
+.word-display.citation-badge .word-focal {
+  font-family: var(--font-sans);
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 6px 14px;
+  border-radius: 999px;
+}
+
 .reader-status-row {
   display: flex;
   justify-content: space-between;

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::orp::split_orp;
 use crate::pacer::{clamp_wpm, effective_wpm, ramp_wpm, word_delay_ms, PacingConfig, DEFAULT_WPM};
+use crate::scientific::{apply_scientific_transforms, ScientificConfig};
 use crate::tokenizer::{tokenize, Token, TokenKind};
 
 pub const COUNTDOWN_SECONDS: u8 = 3;
@@ -65,6 +66,7 @@ pub struct ReaderSession {
     effective_wpm: u32,
     state: ReaderState,
     pacing: PacingConfig,
+    scientific: ScientificConfig,
     orp_enabled: bool,
     ramp_from_wpm: u32,
     ramp_step: usize,
@@ -88,6 +90,7 @@ impl ReaderSession {
             effective_wpm: DEFAULT_WPM,
             state: ReaderState::Idle,
             pacing: PacingConfig::default(),
+            scientific: ScientificConfig::default(),
             orp_enabled: false,
             ramp_from_wpm: DEFAULT_WPM,
             ramp_step: 0,
@@ -136,6 +139,10 @@ impl ReaderSession {
         self.orp_enabled = orp_enabled;
     }
 
+    pub fn configure_scientific(&mut self, scientific: ScientificConfig) {
+        self.scientific = scientific;
+    }
+
     pub fn raw_text(&self) -> &str {
         &self.raw_text
     }
@@ -153,7 +160,8 @@ impl ReaderSession {
     }
 
     pub fn start(&mut self, text: &str, wpm: u32, start_index: usize) -> Result<SessionSnapshot, String> {
-        let tokens = tokenize(text);
+        let raw_tokens = tokenize(text);
+        let tokens = apply_scientific_transforms(raw_tokens, &self.scientific);
         if tokens.is_empty() {
             return Err("Text cannot be empty".to_string());
         }
