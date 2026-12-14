@@ -89,7 +89,11 @@ echo "==> APK ready: $APK_PATH"
 # 6. Install via ADB if a device is attached
 if command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device" {found=1} END{exit !found}'; then
   echo "==> Installing APK to connected Android device via adb..."
-  adb install -r "$APK_PATH"
+  if ! adb install -r "$APK_PATH"; then
+    echo "==> Signature mismatch with previously installed build — uninstalling old package and reinstalling..."
+    adb uninstall io.github.ultraspeedreader.app || true
+    adb install -r "$APK_PATH"
+  fi
   echo "==> Installed! Launch UltraSpeedReader on your device."
 else
   echo "==> No authorized ADB device connected. Connect your phone with USB debugging enabled and run:"
