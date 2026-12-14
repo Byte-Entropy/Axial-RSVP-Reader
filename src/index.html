@@ -99,7 +99,7 @@
             id="source-url-input"
             type="text"
             class="source-input"
-            placeholder="Paste URL, arXiv ID (2401.12345), DOI (10.1038/...), or RSS feed..."
+            placeholder="Paste URL, arXiv ID, DOI, or RSS feed..."
           />
           <button id="fetch-source-btn" type="button" class="btn btn-tonal btn-sm">Fetch</button>
         </div>
@@ -277,7 +277,7 @@
           <div id="quarantine-card" class="quarantine-card hidden" role="region" aria-label="Paused inspection card">
             <div class="quarantine-header">
               <span id="quarantine-title" class="quarantine-title"></span>
-              <span class="quarantine-hint">Tap Resume or press Space to continue</span>
+              <span class="quarantine-hint"><span class="hint-touch">Tap Resume to continue</span><span class="hint-desktop">Press Space to continue</span></span>
             </div>
             <div id="quarantine-media" class="quarantine-media hidden"></div>
             <pre id="quarantine-body" class="quarantine-body"></pre>

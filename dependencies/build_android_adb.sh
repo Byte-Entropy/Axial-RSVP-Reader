@@ -107,6 +107,18 @@ for name in ic_launcher ic_launcher_round; do
 EOF
 done
 
+cat > "$ANDROID_RES/values/themes.xml" <<'EOF'
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme: dark status bar & safe inset below system bars -->
+    <style name="Theme.ultra_speed_reader" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:statusBarColor">#121212</item>
+        <item name="android:navigationBarColor">#121212</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+    </style>
+</resources>
+EOF
+
 echo "==> Building Android ARM64 debug APK (16KB aligned)..."
 run_high_priority cargo tauri android build --apk --debug --target aarch64
 

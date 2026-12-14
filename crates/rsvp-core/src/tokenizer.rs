@@ -63,6 +63,15 @@ pub fn classify_punctuation(raw: &str) -> PunctuationKind {
     }
 }
 
+const DANGLING_HEADING_ENDINGS: &[&str] = &[
+    "and", "or", "but", "of", "the", "in", "to", "for", "with", "a", "an", "by", "from", "as",
+    "at", "on", "into",
+];
+
+fn is_bare_hash_line(trimmed: &str) -> bool {
+    !trimmed.is_empty() && trimmed.chars().all(|c| c == '#')
+}
+
 fn parse_markdown_heading(line: &str) -> Option<(usize, String)> {
     let trimmed = line.trim();
     if !trimmed.starts_with('#') {
@@ -75,6 +84,22 @@ fn parse_markdown_heading(line: &str) -> Option<(usize, String)> {
     let rest = trimmed[level..].trim().trim_matches('*').trim();
     if rest.is_empty() {
         return None;
+    }
+    // Reject full body sentences, overly long lines, and fragmented trailing-conjunction headers
+    if rest.chars().count() > 80 {
+        return None;
+    }
+    if matches!(rest.chars().last(), Some('.' | '!' | '?')) {
+        return None;
+    }
+    if let Some(last_word) = rest.split_whitespace().last() {
+        let lw_clean = last_word.trim_matches(|c: char| !c.is_alphabetic());
+        if !lw_clean.is_empty()
+            && lw_clean.chars().all(|c| c.is_ascii_lowercase())
+            && DANGLING_HEADING_ENDINGS.contains(&lw_clean)
+        {
+            return None;
+        }
     }
     Some((level, rest.to_string()))
 }
@@ -327,8 +352,8 @@ pub fn tokenize(text: &str) -> Vec<Token> {
     while i < lines.len() {
         let trimmed = lines[i].trim();
 
-        if trimmed.is_empty() {
-            if in_paragraph {
+        if trimmed.is_empty() || is_bare_hash_line(trimmed) {
+            if trimmed.is_empty() && in_paragraph {
                 paragraph_idx += 1;
                 if sentence_has_tokens {
                     sentence_idx += 1;
@@ -492,14 +517,15 @@ pub fn tokenize(text: &str) -> Vec<Token> {
             continue;
         }
 
-        // 4. Normal prose line (strip leading Markdown bullet + inline bold ** / __ markers)
+        // 4. Normal prose line (strip any rejected leading #, Markdown bullet, and inline bold ** / __)
         let section_path = current_section_path(&heading_stack);
         in_paragraph = true;
-        let prose_line = trimmed
+        let without_hashes = trimmed.trim_start_matches('#').trim();
+        let prose_line = without_hashes
             .strip_prefix("* ")
-            .or_else(|| trimmed.strip_prefix("- "))
-            .or_else(|| trimmed.strip_prefix("• "))
-            .unwrap_or(trimmed);
+            .or_else(|| without_hashes.strip_prefix("- "))
+            .or_else(|| without_hashes.strip_prefix("• "))
+            .unwrap_or(without_hashes);
         for seg in split_inline_math_segments(prose_line) {
             match seg {
                 InlineSegment::MathCard(math_body) => {

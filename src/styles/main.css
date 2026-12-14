@@ -68,8 +68,8 @@
   --on-primary: #ffffff;
   --accent-primary-soft: rgba(26, 115, 232, 0.12);
 
-  --accent-focal: #d93025;
-  --accent-focal-guide: rgba(217, 48, 37, 0.5);
+  --accent-focal: #e53935;
+  --accent-focal-guide: rgba(229, 57, 53, 0.55);
 
   --accent-danger: #c5221f;
   --accent-danger-hover: #a51c19;
@@ -1473,6 +1473,7 @@ kbd {
 .word-display.orp-mode .word-focal {
   text-align: center;
   color: var(--accent-focal);
+  font-weight: 700;
 }
 
 .word-display.orp-mode .word-right {
@@ -1523,6 +1524,15 @@ kbd {
 .quarantine-hint {
   font-size: 0.76rem;
   color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.hint-touch {
+  display: none;
+}
+
+.hint-desktop {
+  display: inline;
 }
 
 .quarantine-body {
@@ -1742,6 +1752,14 @@ kbd {
     display: none;
   }
 
+  .hint-touch {
+    display: inline;
+  }
+
+  .hint-desktop {
+    display: none;
+  }
+
   .nav-btn {
     width: 100%;
     min-width: 0;
@@ -1762,6 +1780,14 @@ kbd {
 /* Hide keyboard shortcuts trigger on touch-only devices */
 @media (hover: none) and (pointer: coarse) {
   #shortcuts-btn {
+    display: none;
+  }
+
+  .hint-touch {
+    display: inline;
+  }
+
+  .hint-desktop {
     display: none;
   }
 }

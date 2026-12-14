@@ -194,3 +194,33 @@ fn get_sentence_range_supports_bidirectional_infinite_scrolling() {
     assert_eq!(window.last().unwrap().sentence_idx, 8);
     assert!(window.iter().any(|g| g.sentence_idx == 5 && g.is_current));
 }
+
+#[test]
+fn tokenizer_drops_bare_hash_lines_and_rejects_false_positive_sentence_headings() {
+    let text = "\
+# True Heading
+##
+####
+####
+##
+## Wildfires and
+## Extreme wildfire activity has more than doubled worldwide.
+Body text continues cleanly here.
+###";
+
+    let mut session = ReaderSession::new();
+    let snap = session.start(text, 300, 0).unwrap();
+
+    // Only "True Heading" should appear in TOC
+    assert_eq!(snap.toc.len(), 1, "expected 1 TOC entry, got: {:?}", snap.toc);
+    assert_eq!(snap.toc[0].title, "True Heading");
+
+    // No bare '#', '##', '###', '####' tokens should slip through into playback
+    let tokens = rsvp_core::tokenizer::tokenize(text);
+    let texts: Vec<&str> = tokens.iter().map(|t| t.text.as_str()).collect();
+    assert!(
+        texts.iter().all(|t| !t.chars().all(|c| c == '#')),
+        "bare hash token slipped through: {texts:?}"
+    );
+    assert!(texts.contains(&"Extreme"), "rejected heading sentence should still be readable prose");
+}

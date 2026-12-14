@@ -422,6 +422,7 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
     let collapsed_lines: Vec<String> = decoded
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !( !l.is_empty() && l.chars().all(|c| c == '#') ))
         .collect();
 
     // Collapse excessive blank lines
