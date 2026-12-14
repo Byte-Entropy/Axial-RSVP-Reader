@@ -1,5 +1,6 @@
-//! Pure-Rust RSVP speed reading engine, pacing math, and atomic storage.
+//! Pure-Rust RSVP speed reading engine, ORP anchoring, pacing math, and atomic storage.
 
+pub mod orp;
 pub mod pacer;
 pub mod service;
 pub mod session;
