@@ -235,6 +235,98 @@ fn convert_scripts(input: &str) -> String {
     out
 }
 
+/// Renders a display math block (`$$...$$`, `\[...\]`, `\begin{equation}...`) into clean
+/// readable Unicode math (expanding `\frac{a}{b}`, stripping `\left`/`\right` & env tags,
+/// converting Greek letters, operators, and scripts).
+pub fn render_display_latex_unicode(expr: &str) -> String {
+    let mut s = expr.trim().to_string();
+
+    // Strip environment wrappers like \begin{equation}...\end{equation}, \begin{align*}...
+    for env in ["equation*", "equation", "align*", "align", "gather*", "gather"] {
+        s = s.replace(&format!("\\begin{{{env}}}"), "");
+        s = s.replace(&format!("\\end{{{env}}}"), "");
+    }
+    s = s
+        .trim()
+        .trim_start_matches("$$")
+        .trim_end_matches("$$")
+        .trim_start_matches("\\[")
+        .trim_end_matches("\\]")
+        .trim()
+        .to_string();
+
+    // Strip sizing/spacing directives
+    for noise in [
+        "\\left", "\\right", "\\big", "\\Big", "\\bigg", "\\Bigg", "\\qquad", "\\quad", "\\,",
+        "\\;", "\\:", "\\!", "\\displaystyle",
+    ] {
+        s = s.replace(noise, " ");
+    }
+
+    // Standard math function names: \sinh -> sinh, \ln -> ln, etc.
+    for func in [
+        "sinh", "cosh", "tanh", "arcsin", "arccos", "arctan", "sin", "cos", "tan", "exp", "log",
+        "ln", "lim", "max", "min", "sup", "inf", "det", "arg", "softmax",
+    ] {
+        s = replace_latex_command(&s, &format!("\\{func}"), func);
+    }
+
+    // Expand \frac{num}{den} -> (num) / (den)
+    s = expand_latex_frac(&s);
+
+    // Apply symbol & script conversion per line to preserve multi-line equations
+    s.lines()
+        .map(|line| {
+            let line = line.replace("\\\\", "").replace('&', " ");
+            render_inline_latex_unicode(&line)
+        })
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn read_braced_group(s: &str) -> Option<(String, usize)> {
+    let trimmed_start = s.len() - s.trim_start().len();
+    let rest = &s[trimmed_start..];
+    if !rest.starts_with('{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (idx, ch) in rest.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((rest[1..idx].to_string(), trimmed_start + idx + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn expand_latex_frac(input: &str) -> String {
+    let mut s = input.to_string();
+    for cmd in ["\\dfrac", "\\tfrac", "\\frac"] {
+        while let Some(pos) = s.find(cmd) {
+            let after_cmd = &s[pos + cmd.len()..];
+            let Some((num, num_consumed)) = read_braced_group(after_cmd) else {
+                break;
+            };
+            let after_num = &after_cmd[num_consumed..];
+            let Some((den, den_consumed)) = read_braced_group(after_num) else {
+                break;
+            };
+            let end = pos + cmd.len() + num_consumed + den_consumed;
+            let replacement = format!("({num}) / ({den})");
+            s.replace_range(pos..end, &replacement);
+        }
+    }
+    s
+}
+
 /// Returns true if an inline `$...$` expression should be quarantined into a MathCard
 /// rather than rendered inline as Unicode.
 pub fn should_quarantine_inline_math(expr: &str) -> bool {

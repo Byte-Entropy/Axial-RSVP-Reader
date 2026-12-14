@@ -16,7 +16,7 @@ fn inline_display_math_mid_sentence_is_quarantined_without_losing_surrounding_pr
         .card_body
         .as_deref()
         .unwrap()
-        .contains("\\int_0^\\infty"));
+        .contains("∫₀"));
 
     // Surrounding prose before and after must remain normal Word tokens
     let before: Vec<&str> = tokens[..math_idx].iter().map(|t| t.text.as_str()).collect();

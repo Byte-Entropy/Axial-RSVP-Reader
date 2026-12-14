@@ -26,7 +26,7 @@ Final remarks here.";
         .card_body
         .as_deref()
         .unwrap()
-        .contains("E = mc^2"));
+        .contains("E = mc²"));
 
     let table_tok = tokens.iter().find(|t| t.kind == TokenKind::TableCard);
     assert!(table_tok.is_some(), "expected TableCard token");

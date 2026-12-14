@@ -725,6 +725,16 @@ body.theatre-active .shortcuts-hint {
   font-weight: 700;
 }
 
+.preview-word.is-math {
+  font-family: var(--font-reader);
+  font-size: 0.78rem;
+  color: var(--accent-primary);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
 .rsvp-viewport {
   position: relative;
   min-height: 220px;

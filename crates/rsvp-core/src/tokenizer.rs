@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{render_inline_latex_unicode, should_quarantine_inline_math};
+use crate::math::{
+    render_display_latex_unicode, render_inline_latex_unicode, should_quarantine_inline_math,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -302,7 +304,7 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                 }
             }
 
-            let body = block.join("\n").trim().to_string();
+            let body = render_display_latex_unicode(&block.join("\n"));
             if !body.is_empty() {
                 tokens.push(Token {
                     text: "[Math]".to_string(),
@@ -399,6 +401,7 @@ pub fn tokenize(text: &str) -> Vec<Token> {
         for seg in split_inline_math_segments(trimmed) {
             match seg {
                 InlineSegment::MathCard(math_body) => {
+                    let rendered_card = render_display_latex_unicode(math_body);
                     tokens.push(Token {
                         text: "[Math]".to_string(),
                         punctuation: PunctuationKind::None,
@@ -408,7 +411,7 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                         section_path: section_path.clone(),
                         kind: TokenKind::MathCard,
                         card_title: Some("Math Block".to_string()),
-                        card_body: Some(math_body.to_string()),
+                        card_body: Some(rendered_card),
                         joined_next: false,
                         soft_hyphen_split: false,
                     });
