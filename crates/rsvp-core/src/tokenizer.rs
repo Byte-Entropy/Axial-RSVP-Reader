@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::math::{render_inline_latex_unicode, should_quarantine_inline_math};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PunctuationKind {
@@ -100,38 +102,50 @@ fn extract_key_terms(words: &[String], max_terms: usize) -> Vec<String> {
 
 enum InlineSegment<'a> {
     Prose(&'a str),
-    Math(&'a str),
+    MathCard(&'a str),
+    InlineMath(String),
 }
 
-/// Splits a prose line around embedded `$$...$$` or `\[...\]` display math spans.
+/// Splits a prose line around embedded `$$...$$`, `\[...\]`, and inline `$...$` math spans.
+/// Short inline `$...$` expressions (<= 20 chars) are rendered to crisp Unicode tokens;
+/// long/complex inline expressions and all `$$...$$` / `\[...\]` blocks become MathCards.
 fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
     let mut segments = Vec::new();
     let mut rest = line;
 
     while !rest.is_empty() {
-        let next_dollar = rest.find("$$");
-        let next_bracket = rest.find("\\[");
+        let next_dd = rest.find("$$");
+        let next_br = rest.find("\\[");
+        let next_sd = find_single_dollar_open(rest);
 
-        let next_open = match (next_dollar, next_bracket) {
-            (Some(a), Some(b)) => {
-                if a <= b {
-                    Some((a, "$$", "$$"))
-                } else {
-                    Some((b, "\\[", "\\]"))
-                }
+        // Pick earliest delimiter among $$, \[, and single $
+        let mut earliest: Option<(usize, &str, &str, bool)> = None;
+        for cand in [
+            next_dd.map(|p| (p, "$$", "$$", true)),
+            next_br.map(|p| (p, "\\[", "\\]", true)),
+            next_sd.map(|p| (p, "$", "$", false)),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if earliest.is_none_or(|e| cand.0 < e.0) {
+                earliest = Some(cand);
             }
-            (Some(a), None) => Some((a, "$$", "$$")),
-            (None, Some(b)) => Some((b, "\\[", "\\]")),
-            (None, None) => None,
-        };
+        }
 
-        let Some((open_pos, open_delim, close_delim)) = next_open else {
+        let Some((open_pos, open_delim, close_delim, always_card)) = earliest else {
             segments.push(InlineSegment::Prose(rest));
             break;
         };
 
         let after_open = &rest[open_pos + open_delim.len()..];
-        let Some(close_rel) = after_open.find(close_delim) else {
+        let close_rel = if always_card {
+            after_open.find(close_delim)
+        } else {
+            find_single_dollar_close(after_open)
+        };
+
+        let Some(close_rel) = close_rel else {
             segments.push(InlineSegment::Prose(rest));
             break;
         };
@@ -139,14 +153,69 @@ fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
         if open_pos > 0 {
             segments.push(InlineSegment::Prose(&rest[..open_pos]));
         }
+
         let math_body = after_open[..close_rel].trim();
+        let mut after_close = &after_open[close_rel + close_delim.len()..];
+
         if !math_body.is_empty() {
-            segments.push(InlineSegment::Math(math_body));
+            if always_card || should_quarantine_inline_math(math_body) {
+                segments.push(InlineSegment::MathCard(math_body));
+            } else {
+                let mut rendered = render_inline_latex_unicode(math_body);
+                // Attach immediate trailing punctuation (e.g. `$\alpha$,` -> `α,`)
+                let punct_len = after_close
+                    .chars()
+                    .take_while(|c| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']'))
+                    .map(char::len_utf8)
+                    .sum::<usize>();
+                if punct_len > 0 {
+                    rendered.push_str(&after_close[..punct_len]);
+                    after_close = &after_close[punct_len..];
+                }
+                segments.push(InlineSegment::InlineMath(rendered));
+            }
         }
-        rest = &after_open[close_rel + close_delim.len()..];
+        rest = after_close;
     }
 
     segments
+}
+
+fn find_single_dollar_open(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            let prev_backslash = i > 0 && bytes[i - 1] == b'\\';
+            let next_dollar = i + 1 < bytes.len() && bytes[i + 1] == b'$';
+            let next_space = i + 1 < bytes.len() && bytes[i + 1].is_ascii_whitespace();
+            if !prev_backslash && !next_dollar && !next_space {
+                return Some(i);
+            }
+            if next_dollar {
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_single_dollar_close(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            let prev_backslash = i > 0 && bytes[i - 1] == b'\\';
+            let prev_space = i > 0 && bytes[i - 1].is_ascii_whitespace();
+            if !prev_backslash && !prev_space && i > 0 {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
 }
 
 fn current_section_path(stack: &[(usize, String)]) -> Option<String> {
@@ -324,12 +393,12 @@ pub fn tokenize(text: &str) -> Vec<Token> {
             continue;
         }
 
-        // 4. Normal prose line (with inline $$...$$ / \[...\] math extraction)
+        // 4. Normal prose line (with inline $$...$$, \[...\], and hybrid $...$ math extraction)
         let section_path = current_section_path(&heading_stack);
         in_paragraph = true;
         for seg in split_inline_math_segments(trimmed) {
             match seg {
-                InlineSegment::Math(math_body) => {
+                InlineSegment::MathCard(math_body) => {
                     tokens.push(Token {
                         text: "[Math]".to_string(),
                         punctuation: PunctuationKind::None,
@@ -343,6 +412,29 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                         joined_next: false,
                         soft_hyphen_split: false,
                     });
+                }
+                InlineSegment::InlineMath(rendered) => {
+                    let punctuation = classify_punctuation(&rendered);
+                    let char_len = rendered.chars().count();
+                    section_words.push(rendered.clone());
+                    tokens.push(Token {
+                        text: rendered,
+                        punctuation,
+                        char_len,
+                        sentence_idx,
+                        paragraph_idx,
+                        section_path: section_path.clone(),
+                        kind: TokenKind::Word,
+                        card_title: None,
+                        card_body: None,
+                        joined_next: false,
+                        soft_hyphen_split: false,
+                    });
+                    sentence_has_tokens = true;
+                    if punctuation == PunctuationKind::SentenceEnd {
+                        sentence_idx += 1;
+                        sentence_has_tokens = false;
+                    }
                 }
                 InlineSegment::Prose(prose) => {
                     for raw in prose.split_whitespace() {
