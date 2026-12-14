@@ -48,7 +48,7 @@ cat > "$APP_DIR/ultra-speed-reader.desktop" <<EOF
 Name=UltraSpeedReader
 Comment=Fast, structure-aware RSVP speed reader
 Exec=$REPO_ROOT/target/release/ultra-speed-reader
-Icon=ultra-speed-reader
+Icon=$ICON_DIR/ultra-speed-reader.png
 Terminal=false
 Type=Application
 Categories=Office;Education;Utility;
@@ -56,6 +56,7 @@ StartupWMClass=ultra-speed-reader
 EOF
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f "$XDG_DATA/icons/hicolor" 2>/dev/null || true
+command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental 2>/dev/null || true
 
 echo ""
 echo "==> Done! Double-click or run:"
