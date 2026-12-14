@@ -153,6 +153,40 @@ fn html_parser_strips_wikipedia_reference_superscripts_and_edit_links() {
 }
 
 #[test]
+fn html_parser_extracts_wikipedia_mathml_without_leaking_data_mw_attributes() {
+    let html = r##"<html><body><main>
+      <p>The Klein-Gordon equation is:</p>
+      <span class="mwe-math-element" data-mw='{"parts":[{"template":{"target":{"wt":"Equation"},"params":{"1":{"wt":"<math>\n -\\hbar^2 \\frac{\\partial^2 \\psi}{\\partial t^2} + (\\hbar c)^2 \\nabla^2 \\psi = (mc^2)^2 \\psi\n</math>"}}}}]}'>
+        <math alttext="{\displaystyle -\hbar^2 \frac{\partial^2 \psi}{\partial t^2} + (\hbar c)^2 \nabla^2 \psi = (mc^2)^2 \psi}">
+          <semantics>
+            <mrow><mo>-</mo><mi>ħ</mi><mn>2</mn></mrow>
+            <annotation encoding="application/x-tex">{\displaystyle -\hbar^2 \frac{\partial^2 \psi}{\partial t^2} + (\hbar c)^2 \nabla^2 \psi = (mc^2)^2 \psi}</annotation>
+          </semantics>
+        </math>
+      </span>
+      <p>With reduced Planck constant <math><semantics><mi>ħ</mi><annotation encoding="application/x-tex">\hbar</annotation></semantics></math>.</p>
+    </main></body></html>"##;
+
+    let doc = parse_file("quantum.html", html.as_bytes()).unwrap();
+    assert!(!doc.text.contains("data-mw"), "leaked data-mw: {}", doc.text);
+    assert!(!doc.text.contains("EquationRef"), "leaked json: {}", doc.text);
+    assert!(!doc.text.contains("</math>"), "leaked closing math tag: {}", doc.text);
+    assert!(doc.text.contains("$$"), "expected display math block: {}", doc.text);
+    assert!(doc.text.contains("\\(\\hbar\\)"), "expected inline hbar: {}", doc.text);
+
+    // Tokenizing the extracted document should quarantine Klein-Gordon as a clean Unicode MathCard
+    let tokens = rsvp_core::tokenizer::tokenize(&doc.text);
+    let math_card = tokens
+        .iter()
+        .find(|t| t.kind == rsvp_core::tokenizer::TokenKind::MathCard)
+        .expect("expected Klein-Gordon MathCard");
+    let body = math_card.card_body.as_deref().unwrap();
+    assert!(body.contains("ħ²"), "expected ħ² in MathCard, got: {body}");
+    assert!(body.contains("∂² ψ") && body.contains("∂ t²"), "expected clean fraction, got: {body}");
+    assert!(body.contains("∇² ψ = (mc²)² ψ"), "got: {body}");
+}
+
+#[test]
 fn parses_rtf_stripping_control_words() {
     let rtf = br"{\rtf1\ansi{\fonttbl\f0 Arial;}Hello \b bold\b0  world.\par Second paragraph.}";
     let doc = parse_file("memo.rtf", rtf).unwrap();

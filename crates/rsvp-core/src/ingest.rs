@@ -354,6 +354,7 @@ pub fn parse_html(raw: &str) -> ParsedDocument {
         cleaned = strip_tag_blocks_ci(&cleaned, noise_tag);
     }
     cleaned = strip_wiki_html_noise(&cleaned);
+    cleaned = replace_html_math_elements(&cleaned);
 
     // Convert headings and block tags to newline/markdown markers before stripping tags
     let mut text = String::with_capacity(cleaned.len());
@@ -361,7 +362,7 @@ pub fn parse_html(raw: &str) -> ParsedDocument {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'<' {
-            if let Some(end_rel) = cleaned[i..].find('>') {
+            if let Some(end_rel) = find_html_tag_end(&cleaned[i..]) {
                 let tag_raw = &cleaned[i + 1..i + end_rel];
                 let tag_lower = tag_raw.trim().to_ascii_lowercase();
                 let tag_name = tag_lower
@@ -435,6 +436,138 @@ fn extract_tag_inner_ci(html: &str, tag: &str) -> Option<String> {
     let after_open = lower[start_tag..].find('>')? + start_tag + 1;
     let end_tag = lower[after_open..].find(&close_pat)? + after_open;
     Some(html[after_open..end_tag].to_string())
+}
+
+/// Finds the closing `>` of an HTML tag starting at `s[0] == '<'`,
+/// skipping over single-quoted and double-quoted attribute values so `>` inside
+/// attributes like Wikipedia's `data-mw='...<math>...</math>...'` never breaks parsing.
+fn find_html_tag_end(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => match b {
+                b'"' | b'\'' => quote = Some(b),
+                b'>' => return Some(i),
+                _ => {}
+            },
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Replaces `<math>...</math>` (MathML, as used on Wikipedia & arXiv HTML5) with clean
+/// LaTeX extracted from `<annotation encoding="application/x-tex">` or `alttext="..."`.
+/// Display/complex equations become `$$...$$` (MathCard); short inline math becomes `\(...\)`.
+fn replace_html_math_elements(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0;
+
+    while cursor < html.len() {
+        let Some(rel) = lower[cursor..].find("<math") else {
+            out.push_str(&html[cursor..]);
+            break;
+        };
+        let start = cursor + rel;
+        let after_tag = start + 5;
+        if let Some(next_ch) = lower[after_tag..].chars().next() {
+            if next_ch.is_alphanumeric() {
+                out.push_str(&html[cursor..after_tag]);
+                cursor = after_tag;
+                continue;
+            }
+        }
+        let Some(open_end_rel) = find_html_tag_end(&html[start..]) else {
+            out.push_str(&html[cursor..]);
+            break;
+        };
+        let open_end = start + open_end_rel + 1;
+        let Some(close_rel) = lower[open_end..].find("</math>") else {
+            out.push_str(&html[cursor..]);
+            break;
+        };
+        let close_end = open_end + close_rel + "</math>".len();
+
+        let open_tag = &html[start..open_end];
+        let inner = &html[open_end..open_end + close_rel];
+
+        let tex = extract_mathml_tex_annotation(inner)
+            .or_else(|| extract_html_attr(open_tag, "alttext"))
+            .map(|t| decode_html_entities(&t));
+
+        out.push_str(&html[cursor..start]);
+        if let Some(raw_tex) = tex {
+            let trimmed = raw_tex.trim();
+            let clean_tex = if trimmed.starts_with("{\\displaystyle") && trimmed.ends_with('}') {
+                trimmed["{\\displaystyle".len()..trimmed.len() - 1]
+                    .trim()
+                    .to_string()
+            } else {
+                trimmed
+                    .trim_start_matches("\\displaystyle")
+                    .trim()
+                    .to_string()
+            };
+
+            if !clean_tex.is_empty() {
+                let is_block = open_tag.to_ascii_lowercase().contains("display=\"block\"")
+                    || open_tag.to_ascii_lowercase().contains("display='block'")
+                    || clean_tex.contains("\\frac")
+                    || clean_tex.contains("\\int")
+                    || clean_tex.contains("\\sum")
+                    || clean_tex.contains("\\begin")
+                    || clean_tex.chars().count() > 24;
+                if is_block {
+                    out.push_str(&format!("\n\n$${clean_tex}$$\n\n"));
+                } else {
+                    out.push_str(&format!(" \\({clean_tex}\\) "));
+                }
+            }
+        }
+        cursor = close_end;
+    }
+
+    out
+}
+
+fn extract_mathml_tex_annotation(inner: &str) -> Option<String> {
+    let lower = inner.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(rel) = lower[search..].find("<annotation") {
+        let start = search + rel;
+        let open_end = start + find_html_tag_end(&inner[start..])? + 1;
+        let close_rel = lower[open_end..].find("</annotation>")?;
+        let tag_header = &lower[start..open_end];
+        if tag_header.contains("tex") || !tag_header.contains("encoding") {
+            return Some(inner[open_end..open_end + close_rel].to_string());
+        }
+        search = open_end + close_rel + "</annotation>".len();
+    }
+    None
+}
+
+fn extract_html_attr(tag: &str, attr_name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let pat = format!("{attr_name}=");
+    let pos = lower.find(&pat)?;
+    let rest = tag[pos + pat.len()..].trim_start();
+    let mut chars = rest.chars();
+    let quote = chars.next()?;
+    if quote == '"' || quote == '\'' {
+        let after = &rest[1..];
+        let end = after.find(quote)?;
+        return Some(after[..end].to_string());
+    }
+    None
 }
 
 fn strip_wiki_html_noise(html: &str) -> String {

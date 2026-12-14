@@ -293,61 +293,112 @@ export function initApp(doc = document, win = window, options = {}) {
         li.appendChild(eyeBtn);
       }
 
-      // Pointer-based hold & drag reordering (works seamlessly on both touch & desktop mouse)
+      // Live floating FLIP drag-and-drop reordering (iOS-style live preview on touch & mouse)
       let pointerDragActive = false;
-      let dragTargetId = null;
+      let dragOriginY = 0;
+      let orderChangedDuringDrag = false;
+
+      const animateSiblingFlip = (el, oldTop) => {
+        const newTop = el.getBoundingClientRect().top;
+        const delta = oldTop - newTop;
+        if (Math.abs(delta) < 1) return;
+        el.style.transition = "none";
+        el.style.transform = `translate3d(0, ${delta}px, 0)`;
+        void el.offsetHeight;
+        el.style.transition = "transform 190ms cubic-bezier(0.22, 1, 0.36, 1)";
+        el.style.transform = "";
+        win.setTimeout(() => {
+          el.style.transition = "";
+        }, 210);
+      };
+
+      const syncOrderFromDom = () => {
+        const nextOrder = Array.from(
+          els.layoutOrderList.querySelectorAll(".layout-drag-item")
+        ).map((el) => el.dataset.panelId);
+        readerPanelOrder = normalizePanelOrder(nextOrder);
+        readerPanelOrder.forEach((panelId, idx) => {
+          const panel = els.readerScreen?.querySelector(`[data-panel-id="${panelId}"]`);
+          if (panel) panel.style.order = String(idx);
+        });
+      };
 
       li.addEventListener("pointerdown", (event) => {
         if (event.button !== undefined && event.button !== 0) return;
         if (event.target?.closest?.(".layout-eye-btn")) return;
         pointerDragActive = true;
-        draggedPanelId = id;
-        dragTargetId = null;
-        li.classList.add("is-dragging");
+        orderChangedDuringDrag = false;
+        dragOriginY = event.clientY;
+        li.classList.add("is-floating");
+        li.style.transition = "none";
+        li.style.transform = "translate3d(0, 0, 0) scale(1.03)";
         try {
           li.setPointerCapture?.(event.pointerId);
         } catch {
-          // Ignore if synthetic event has no active pointerId
+          // Ignore
         }
       });
 
       li.addEventListener("pointermove", (event) => {
         if (!pointerDragActive) return;
-        const items = Array.from(els.layoutOrderList.querySelectorAll(".layout-drag-item"));
-        let foundTarget = null;
-        for (const item of items) {
-          item.classList.remove("is-drop-target");
-          if (item.dataset.panelId === id) continue;
-          const rect = item.getBoundingClientRect();
-          if (event.clientY >= rect.top && event.clientY <= rect.bottom) {
-            foundTarget = item;
+        let dy = event.clientY - dragOriginY;
+        li.style.transform = `translate3d(0, ${dy}px, 0) scale(1.03)`;
+
+        const liRect = li.getBoundingClientRect();
+        const centerY = liRect.top + liRect.height / 2;
+
+        const prev = li.previousElementSibling;
+        if (prev && prev.classList.contains("layout-drag-item")) {
+          const prevRect = prev.getBoundingClientRect();
+          if (centerY < prevRect.top + prevRect.height / 2) {
+            const oldPrevTop = prevRect.top;
+            const oldLiTop = liRect.top;
+            els.layoutOrderList.insertBefore(li, prev);
+            const newLiTop = li.getBoundingClientRect().top;
+            dragOriginY += newLiTop - oldLiTop;
+            dy = event.clientY - dragOriginY;
+            li.style.transform = `translate3d(0, ${dy}px, 0) scale(1.03)`;
+            animateSiblingFlip(prev, oldPrevTop);
+            orderChangedDuringDrag = true;
+            syncOrderFromDom();
+            return;
           }
         }
-        if (foundTarget) {
-          foundTarget.classList.add("is-drop-target");
-          dragTargetId = foundTarget.dataset.panelId;
-        } else {
-          dragTargetId = null;
+
+        const next = li.nextElementSibling;
+        if (next && next.classList.contains("layout-drag-item")) {
+          const nextRect = next.getBoundingClientRect();
+          if (centerY > nextRect.top + nextRect.height / 2) {
+            const oldNextTop = nextRect.top;
+            const oldLiTop = liRect.top;
+            els.layoutOrderList.insertBefore(next, li);
+            const newLiTop = li.getBoundingClientRect().top;
+            dragOriginY += newLiTop - oldLiTop;
+            dy = event.clientY - dragOriginY;
+            li.style.transform = `translate3d(0, ${dy}px, 0) scale(1.03)`;
+            animateSiblingFlip(next, oldNextTop);
+            orderChangedDuringDrag = true;
+            syncOrderFromDom();
+          }
         }
       });
 
       const finishPointerDrag = (event) => {
         if (!pointerDragActive) return;
         pointerDragActive = false;
-        li.classList.remove("is-dragging");
         try {
           li.releasePointerCapture?.(event.pointerId);
         } catch {
           // Ignore
         }
-        els.layoutOrderList
-          .querySelectorAll(".is-drop-target")
-          .forEach((el) => el.classList.remove("is-drop-target"));
-        const target = dragTargetId;
-        draggedPanelId = null;
-        dragTargetId = null;
-        if (target && target !== id) {
-          reorderPanelBefore(id, target);
+        li.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+        li.style.transform = "";
+        li.classList.remove("is-floating");
+        win.setTimeout(() => {
+          li.style.transition = "";
+        }, 200);
+        if (orderChangedDuringDrag) {
+          void persistPreferences();
         }
       };
 
