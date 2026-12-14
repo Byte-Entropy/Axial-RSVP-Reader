@@ -106,7 +106,7 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     assert.ok(!doc.getElementById("form-error").classList.contains("hidden"));
 
     // 2. Paste text, set WPM to 600 (100ms/word), start reading
-    const sampleText = "One two three four five six seven eight nine ten";
+    const sampleText = "Reading rapidly, smoothly; effortlessly. Every single word stays centered!";
     userInput.value = sampleText;
     wpmInput.value = "600";
     startBtn.click();
@@ -114,9 +114,15 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     await waitFor(() => readerScreen.classList.contains("active"));
     assert.equal(readerWpmValue.textContent, "600 WPM");
 
-    // Wait for countdown to finish and at least one word to render
+    // Wait for countdown to finish and at least one word to render with ORP anchoring
     await waitFor(() => readerStateLabel.textContent === "Reading");
-    await waitFor(() => wordFocal.textContent !== "" && !wordFocal.textContent.startsWith("Starting"));
+    await waitFor(() => doc.getElementById("word-display").classList.contains("orp-mode"));
+    assert.equal(doc.getElementById("word-focal").textContent.length, 1);
+
+    // Speed chart SVG must render polyline with soft-start sample(s)
+    await waitFor(() => doc.querySelector("#speed-chart-svg polyline.speed-line") !== null);
+    const liveBadge = doc.getElementById("live-wpm-badge").textContent;
+    assert.ok(liveBadge.endsWith("WPM"));
 
     // 3. Pause updates button text to Resume (fixing legacy Kivy bug)
     pauseBtn.click();

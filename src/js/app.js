@@ -1,4 +1,5 @@
 import { invoke } from "./api.js";
+import { renderSpeedChart } from "./chart.js";
 import { createTimerGuard, formatProgress, sanitizeWpm } from "./reader.js";
 
 export function initApp(doc = document, win = window, options = {}) {
@@ -19,12 +20,16 @@ export function initApp(doc = document, win = window, options = {}) {
     wpmInput: doc.getElementById("wpm-input"),
     settingsWpmSlider: doc.getElementById("settings-wpm-slider"),
     startBtn: doc.getElementById("start-btn"),
+    toggleOrp: doc.getElementById("toggle-orp"),
+    toggleSoftStart: doc.getElementById("toggle-soft-start"),
+    togglePunctuation: doc.getElementById("toggle-punctuation"),
     historyList: doc.getElementById("history-list"),
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
     progressLabel: doc.getElementById("progress-label"),
     progressBar: doc.getElementById("progress-bar"),
     liveWpmBadge: doc.getElementById("live-wpm-badge"),
+    wordDisplay: doc.getElementById("word-display"),
     wordLeft: doc.getElementById("word-left"),
     wordFocal: doc.getElementById("word-focal"),
     wordRight: doc.getElementById("word-right"),
@@ -35,9 +40,14 @@ export function initApp(doc = document, win = window, options = {}) {
     stopBtn: doc.getElementById("stop-btn"),
     readerWpmSlider: doc.getElementById("reader-wpm-slider"),
     readerWpmValue: doc.getElementById("reader-wpm-value"),
+    speedChartSvg: doc.getElementById("speed-chart-svg"),
+    chartMeta: doc.getElementById("chart-meta"),
   };
 
   let currentStateKind = "idle";
+  let currentTargetWpm = 260;
+  let orpEnabled = true;
+  let speedSamples = [];
 
   function showError(msg) {
     if (!msg) {
@@ -55,10 +65,18 @@ export function initApp(doc = document, win = window, options = {}) {
     els.readerScreen.classList.toggle("active", isReader);
   }
 
-  function setWordText(left, focal, right) {
+  function setWordText(left, focal, right, useOrpLayout = false) {
+    els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout));
     els.wordLeft.textContent = left;
     els.wordFocal.textContent = focal;
     els.wordRight.textContent = right;
+  }
+
+  function updateChart() {
+    renderSpeedChart(els.speedChartSvg, speedSamples, currentTargetWpm);
+    if (els.chartMeta) {
+      els.chartMeta.textContent = `${speedSamples.length} words`;
+    }
   }
 
   function updateProgress(index, total) {
@@ -68,6 +86,7 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function syncWpmUi(targetWpm, effectiveWpm = targetWpm) {
+    currentTargetWpm = targetWpm;
     els.wpmInput.value = String(targetWpm);
     els.settingsWpmSlider.value = String(targetWpm);
     els.readerWpmSlider.value = String(targetWpm);
@@ -79,12 +98,16 @@ export function initApp(doc = document, win = window, options = {}) {
     currentStateKind = snap.state?.kind ?? "idle";
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
+    if (Array.isArray(snap.speed_samples)) {
+      speedSamples = snap.speed_samples;
+      updateChart();
+    }
 
     if (currentStateKind === "countdown") {
       els.pauseBtn.textContent = "Pause";
       els.readerStateLabel.textContent = "Get ready...";
       els.headerStatus.textContent = `Starting in ${snap.state.remaining}`;
-      setWordText("", `Starting in ${snap.state.remaining}...`, "");
+      setWordText("", `Starting in ${snap.state.remaining}...`, "", false);
     } else if (currentStateKind === "playing") {
       els.pauseBtn.textContent = "Pause";
       els.readerStateLabel.textContent = "Reading";
@@ -93,12 +116,12 @@ export function initApp(doc = document, win = window, options = {}) {
       els.pauseBtn.textContent = "Resume";
       els.readerStateLabel.textContent = "Paused";
       els.headerStatus.textContent = "Paused";
-      setWordText("", snap.current_word ? snap.current_word : "Paused", "");
+      setWordText("", snap.current_word ? snap.current_word : "Paused", "", false);
     } else if (currentStateKind === "finished") {
       els.pauseBtn.textContent = "Pause";
       els.readerStateLabel.textContent = "Finished";
       els.headerStatus.textContent = "Finished";
-      setWordText("", "Done!", "");
+      setWordText("", "Done!", "", false);
     } else {
       els.pauseBtn.textContent = "Pause";
       els.readerStateLabel.textContent = "Ready";
@@ -106,9 +129,30 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   }
 
+  function readPreferencesFromUi() {
+    return {
+      wpm: sanitizeWpm(els.wpmInput.value),
+      orp_enabled: Boolean(els.toggleOrp?.checked ?? true),
+      soft_start_enabled: Boolean(els.toggleSoftStart?.checked ?? true),
+      punctuation_pacing_enabled: Boolean(els.togglePunctuation?.checked ?? true),
+      soft_start_words: 15,
+    };
+  }
+
+  async function persistPreferences() {
+    const prefs = readPreferencesFromUi();
+    orpEnabled = prefs.orp_enabled;
+    await invoke("save_preferences", { prefs });
+  }
+
   async function refreshConfig() {
     const cfg = await invoke("load_config");
-    const wpm = sanitizeWpm(cfg?.preferences?.wpm ?? 260);
+    const prefs = cfg?.preferences ?? {};
+    const wpm = sanitizeWpm(prefs.wpm ?? 260);
+    orpEnabled = prefs.orp_enabled ?? true;
+    if (els.toggleOrp) els.toggleOrp.checked = orpEnabled;
+    if (els.toggleSoftStart) els.toggleSoftStart.checked = prefs.soft_start_enabled ?? true;
+    if (els.togglePunctuation) els.togglePunctuation.checked = prefs.punctuation_pacing_enabled ?? true;
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
     return cfg;
@@ -180,10 +224,12 @@ export function initApp(doc = document, win = window, options = {}) {
     }
 
     currentStateKind = frame.state?.kind ?? "playing";
-    setWordText(frame.left, frame.focal, frame.right);
+    setWordText(frame.left, frame.focal, frame.right, orpEnabled);
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
     els.readerStateLabel.textContent = "Reading";
+    speedSamples.push({ word_index: frame.index, wpm: frame.effective_wpm });
+    updateChart();
 
     timerGuard.schedule(token, frame.delay_ms, () => {
       void runPlaybackLoop(token);
@@ -215,6 +261,7 @@ export function initApp(doc = document, win = window, options = {}) {
     syncWpmUi(wpm);
 
     try {
+      await persistPreferences();
       const token = timerGuard.nextToken();
       const snap = await invoke("start_session", { text, wpm });
       if (!timerGuard.isCurrent(token)) return;
@@ -259,6 +306,7 @@ export function initApp(doc = document, win = window, options = {}) {
     const snap = await invoke("set_wpm", { wpm });
     // Keep current UI state strictly in sync without altering playing/paused state
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
+    updateChart();
   }
 
   async function handleStep(delta) {
@@ -300,6 +348,9 @@ export function initApp(doc = document, win = window, options = {}) {
   els.readerWpmSlider.addEventListener("input", () => {
     void handleLiveWpmChange(els.readerWpmSlider.value);
   });
+  els.toggleOrp?.addEventListener("change", () => void persistPreferences());
+  els.toggleSoftStart?.addEventListener("change", () => void persistPreferences());
+  els.togglePunctuation?.addEventListener("change", () => void persistPreferences());
 
   doc.addEventListener("keydown", (event) => {
     if (!els.readerScreen.classList.contains("active")) return;
