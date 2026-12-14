@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::pacer::{base_delay_ms, clamp_wpm, PacingConfig, DEFAULT_WPM};
+use crate::orp::split_orp;
+use crate::pacer::{clamp_wpm, effective_wpm, word_delay_ms, PacingConfig, DEFAULT_WPM};
 use crate::tokenizer::{tokenize, Token};
 
 pub const COUNTDOWN_SECONDS: u8 = 3;
@@ -152,9 +153,16 @@ impl ReaderSession {
         }
 
         let token = &self.tokens[self.index];
-        let eff_wpm = self.target_wpm;
-        let delay_ms = base_delay_ms(eff_wpm);
+        let eff_wpm = effective_wpm(self.target_wpm, self.words_since_ramp, &self.pacing);
+        let delay_ms = word_delay_ms(token, eff_wpm, &self.pacing);
         let current_idx = self.index;
+
+        let (left, focal, right) = if self.orp_enabled {
+            let parts = split_orp(&token.text);
+            (parts.left, parts.focal, parts.right)
+        } else {
+            (String::new(), token.text.clone(), String::new())
+        };
 
         self.effective_wpm = eff_wpm;
         self.speed_samples.push(SpeedSample {
@@ -166,9 +174,9 @@ impl ReaderSession {
 
         Some(WordFrame {
             word: token.text.clone(),
-            left: String::new(),
-            focal: token.text.clone(),
-            right: String::new(),
+            left,
+            focal,
+            right,
             index: current_idx,
             total: self.tokens.len(),
             effective_wpm: eff_wpm,

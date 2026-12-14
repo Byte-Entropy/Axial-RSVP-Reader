@@ -1,8 +1,16 @@
 use serde::{Deserialize, Serialize};
 
+use crate::tokenizer::{PunctuationKind, Token};
+
 pub const MIN_WPM: u32 = 50;
 pub const MAX_WPM: u32 = 1500;
 pub const DEFAULT_WPM: u32 = 260;
+
+const SENTENCE_END_MULTIPLIER: f64 = 2.0;
+const CLAUSE_BREAK_MULTIPLIER: f64 = 1.5;
+const COMMA_MULTIPLIER: f64 = 1.3;
+const LONG_WORD_THRESHOLD: usize = 9;
+const LONG_WORD_MULTIPLIER: f64 = 1.15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PacingConfig {
@@ -32,6 +40,44 @@ pub fn clamp_wpm(wpm: u32) -> u32 {
 pub fn base_delay_ms(wpm: u32) -> u64 {
     let safe_wpm = clamp_wpm(wpm) as f64;
     (60_000.0 / safe_wpm).round() as u64
+}
+
+/// Computes effective WPM using a logarithmic soft-start ramp when enabled:
+/// `factor(n) = start_ratio + (1 - start_ratio) * ln(1 + n) / ln(1 + ramp_words)`
+pub fn effective_wpm(target_wpm: u32, words_since_start: usize, cfg: &PacingConfig) -> u32 {
+    let target = clamp_wpm(target_wpm);
+    if !cfg.soft_start_enabled || cfg.soft_start_words == 0 || words_since_start >= cfg.soft_start_words {
+        return target;
+    }
+
+    let ratio = cfg.soft_start_ratio.clamp(0.1, 1.0);
+    let progress = ((1 + words_since_start) as f64).ln() / ((1 + cfg.soft_start_words) as f64).ln();
+    let factor = ratio + (1.0 - ratio) * progress;
+    clamp_wpm((target as f64 * factor).round() as u32)
+}
+
+/// Computes total display duration in milliseconds for a token, applying
+/// punctuation and long-word multipliers when `punctuation_pacing_enabled` is true.
+pub fn word_delay_ms(token: &Token, eff_wpm: u32, cfg: &PacingConfig) -> u64 {
+    let base = base_delay_ms(eff_wpm) as f64;
+    if !cfg.punctuation_pacing_enabled {
+        return base.round() as u64;
+    }
+
+    let punct_mult = match token.punctuation {
+        PunctuationKind::SentenceEnd => SENTENCE_END_MULTIPLIER,
+        PunctuationKind::ClauseBreak => CLAUSE_BREAK_MULTIPLIER,
+        PunctuationKind::Comma => COMMA_MULTIPLIER,
+        PunctuationKind::None => 1.0,
+    };
+
+    let length_mult = if token.char_len >= LONG_WORD_THRESHOLD {
+        LONG_WORD_MULTIPLIER
+    } else {
+        1.0
+    };
+
+    (base * punct_mult * length_mult).round() as u64
 }
 
 #[cfg(test)]
