@@ -243,6 +243,14 @@ impl ReaderSession {
         });
         self.index += 1;
 
+        // Auto-pause on MathCard, TableCard, or SectionCheckpoint so the user can inspect at their own pace
+        if matches!(
+            token.kind,
+            TokenKind::MathCard | TokenKind::TableCard | TokenKind::SectionCheckpoint
+        ) {
+            self.state = ReaderState::Paused;
+        }
+
         Some(WordFrame {
             word: token.text,
             left,

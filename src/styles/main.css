@@ -646,6 +646,51 @@ body.theatre-active .shortcuts-hint {
   border-radius: 999px;
 }
 
+.quarantine-card {
+  width: 100%;
+  max-width: 680px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent-primary);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quarantine-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.quarantine-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.quarantine-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.quarantine-body {
+  margin: 0;
+  font-family: var(--font-reader);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-x: auto;
+  max-height: 160px;
+}
+
 .reader-status-row {
   display: flex;
   justify-content: space-between;
