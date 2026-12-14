@@ -1,0 +1,92 @@
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+
+use rsvp_core::service::AppService;
+use rsvp_core::storage::UserPreferences;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+struct Request {
+    cmd: String,
+    #[serde(default)]
+    args: Value,
+}
+
+fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
+    match req.cmd.as_str() {
+        "load_config" => Ok(serde_json::to_value(service.load_config()).unwrap()),
+        "save_preferences" => {
+            let prefs: UserPreferences = serde_json::from_value(req.args)
+                .map_err(|e| format!("invalid preferences: {e}"))?;
+            let cfg = service.save_preferences(prefs)?;
+            Ok(serde_json::to_value(cfg).unwrap())
+        }
+        "load_history_text" => {
+            let id = req.args["id"]
+                .as_str()
+                .ok_or_else(|| "missing id".to_string())?;
+            let loaded = service.load_history_text(id)?;
+            Ok(serde_json::to_value(loaded).unwrap())
+        }
+        "delete_history_item" => {
+            let id = req.args["id"]
+                .as_str()
+                .ok_or_else(|| "missing id".to_string())?;
+            let cfg = service.delete_history_item(id)?;
+            Ok(serde_json::to_value(cfg).unwrap())
+        }
+        "start_session" => {
+            let text = req.args["text"]
+                .as_str()
+                .ok_or_else(|| "missing text".to_string())?;
+            let wpm = req.args["wpm"].as_u64().unwrap_or(260) as u32;
+            let start_index = req.args["start_index"].as_u64().map(|v| v as usize);
+            let snap = service.start_session(text, wpm, start_index)?;
+            Ok(serde_json::to_value(snap).unwrap())
+        }
+        "tick_countdown" => Ok(serde_json::to_value(service.tick_countdown()).unwrap()),
+        "next_word" => Ok(serde_json::to_value(service.next_word()).unwrap()),
+        "pause_session" => Ok(serde_json::to_value(service.pause_session()).unwrap()),
+        "resume_session" => Ok(serde_json::to_value(service.resume_session()).unwrap()),
+        "stop_session" => Ok(serde_json::to_value(service.stop_session()).unwrap()),
+        "set_wpm" => {
+            let wpm = req.args["wpm"].as_u64().unwrap_or(260) as u32;
+            Ok(serde_json::to_value(service.set_wpm(wpm)).unwrap())
+        }
+        "step_word" => {
+            let delta = req.args["delta"].as_i64().unwrap_or(0) as isize;
+            Ok(serde_json::to_value(service.step_word(delta)).unwrap())
+        }
+        "get_snapshot" => Ok(serde_json::to_value(service.get_snapshot()).unwrap()),
+        other => Err(format!("unknown command: {other}")),
+    }
+}
+
+fn main() {
+    let data_dir = std::env::var("RSVP_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("ultraspeedreader-bridge"));
+
+    let mut service = AppService::new(data_dir);
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else {
+            break;
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Request>(&line) {
+            Ok(req) => match handle(&mut service, req) {
+                Ok(data) => json!({ "ok": true, "data": data }),
+                Err(err) => json!({ "ok": false, "error": err }),
+            },
+            Err(err) => json!({ "ok": false, "error": format!("invalid json: {err}") }),
+        };
+        let _ = writeln!(stdout, "{response}");
+        let _ = stdout.flush();
+    }
+}
