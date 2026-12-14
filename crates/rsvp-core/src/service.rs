@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ingest::{parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
+use crate::remote::{fetch_source, RemoteResult};
 use crate::scientific::ScientificConfig;
 use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
 use crate::storage::{AppConfig, HistoryEntry, Storage, UserPreferences};
@@ -155,5 +156,9 @@ impl AppService {
 
     pub fn ingest_file(&self, filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {
         parse_file(filename, bytes)
+    }
+
+    pub fn fetch_source(&self, input: &str) -> Result<RemoteResult, String> {
+        fetch_source(input)
     }
 }

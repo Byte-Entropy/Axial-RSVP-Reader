@@ -14,6 +14,13 @@ export function initApp(doc = document, win = window, options = {}) {
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     settingsScreen: doc.getElementById("settings-screen"),
     readerScreen: doc.getElementById("reader-screen"),
+    dropZoneCard: doc.getElementById("drop-zone-card"),
+    sourceUrlInput: doc.getElementById("source-url-input"),
+    fetchSourceBtn: doc.getElementById("fetch-source-btn"),
+    feedQueue: doc.getElementById("feed-queue"),
+    feedTitle: doc.getElementById("feed-title"),
+    feedList: doc.getElementById("feed-list"),
+    closeFeedBtn: doc.getElementById("close-feed-btn"),
     userInput: doc.getElementById("user-input"),
     fileInput: doc.getElementById("file-input"),
     clearTextBtn: doc.getElementById("clear-text-btn"),
@@ -471,6 +478,104 @@ export function initApp(doc = document, win = window, options = {}) {
       showError(String(err));
     }
   }
+
+  async function handleFetchSource(rawSource) {
+    const query = (rawSource ?? els.sourceUrlInput?.value ?? "").trim();
+    if (!query) return;
+    try {
+      showError("");
+      if (els.fetchSourceBtn) els.fetchSourceBtn.disabled = true;
+      els.headerStatus.textContent = "Fetching...";
+      const result = await invoke("fetch_source", { input: query });
+      if (result.kind === "document" && result.doc) {
+        els.userInput.value = result.doc.text;
+        els.feedQueue?.classList.add("hidden");
+        els.headerStatus.textContent = `Loaded ${result.doc.format.toUpperCase()}`;
+      } else if (result.kind === "feed" && Array.isArray(result.items)) {
+        renderFeedQueue(result.title, result.items);
+        els.headerStatus.textContent = `Feed (${result.items.length} items)`;
+      }
+    } catch (err) {
+      showError(String(err));
+      els.headerStatus.textContent = "Ready";
+    } finally {
+      if (els.fetchSourceBtn) els.fetchSourceBtn.disabled = false;
+    }
+  }
+
+  function renderFeedQueue(title, items) {
+    if (!els.feedQueue || !els.feedList) return;
+    els.feedTitle.textContent = title ? `Feed: ${title}` : `Feed Queue (${items.length})`;
+    els.feedList.innerHTML = "";
+    for (const item of items.slice(0, 20)) {
+      const li = doc.createElement("li");
+      li.className = "history-item";
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "history-load-btn";
+      const tSpan = doc.createElement("span");
+      tSpan.className = "history-snippet";
+      tSpan.textContent = item.title;
+      const mSpan = doc.createElement("span");
+      mSpan.className = "history-meta";
+      mSpan.textContent = item.link;
+      btn.appendChild(tSpan);
+      btn.appendChild(mSpan);
+      btn.addEventListener("click", () => void handleFetchSource(item.link));
+      li.appendChild(btn);
+      els.feedList.appendChild(li);
+    }
+    els.feedQueue.classList.remove("hidden");
+  }
+
+  els.fetchSourceBtn?.addEventListener("click", () => void handleFetchSource());
+  els.sourceUrlInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void handleFetchSource();
+    }
+  });
+  els.closeFeedBtn?.addEventListener("click", () => {
+    els.feedQueue?.classList.add("hidden");
+  });
+
+  // Drag-and-drop file ingestion onto Settings screen
+  const dropTarget = els.dropZoneCard || els.settingsScreen;
+  dropTarget.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    els.dropZoneCard?.classList.add("drag-over");
+  });
+  dropTarget.addEventListener("dragleave", () => {
+    els.dropZoneCard?.classList.remove("drag-over");
+  });
+  dropTarget.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    els.dropZoneCard?.classList.remove("drag-over");
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      await ingestUploadedFile(file);
+    }
+  });
+
+  // Global Ctrl+V paste on Settings screen (auto-detects URL / arXiv / DOI vs raw text)
+  doc.addEventListener("paste", (event) => {
+    if (!els.settingsScreen.classList.contains("active")) return;
+    const tag = doc.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const text = event.clipboardData?.getData("text/plain")?.trim();
+    if (!text) return;
+    event.preventDefault();
+    const looksRemote =
+      /^https?:\/\/\S+$/i.test(text) ||
+      /^(arxiv:)?\d{4}\.\d{4,5}(v\d+)?$/i.test(text) ||
+      /^(doi:)?10\.\d{4,9}\/\S+$/i.test(text);
+    if (looksRemote && els.sourceUrlInput) {
+      els.sourceUrlInput.value = text;
+      void handleFetchSource(text);
+    } else {
+      els.userInput.value = text;
+    }
+  });
 
   els.fileInput.addEventListener("change", async () => {
     const file = els.fileInput.files?.[0];
