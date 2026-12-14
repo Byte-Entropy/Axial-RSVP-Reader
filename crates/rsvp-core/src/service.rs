@@ -42,6 +42,7 @@ impl AppService {
             long_word_split_threshold: 14,
         });
         session.set_countdown_seconds(cfg.preferences.countdown_seconds);
+        session.set_resume_countdown(cfg.preferences.resume_countdown_enabled);
         Self { storage, session }
     }
 
@@ -67,6 +68,8 @@ impl AppService {
             long_word_split_threshold: 14,
         });
         self.session.set_countdown_seconds(cfg.preferences.countdown_seconds);
+        self.session
+            .set_resume_countdown(cfg.preferences.resume_countdown_enabled);
         Ok(cfg)
     }
 

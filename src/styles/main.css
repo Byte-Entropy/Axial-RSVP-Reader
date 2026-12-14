@@ -1052,8 +1052,9 @@ kbd {
 
 .paused-sentence-preview {
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px 4px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
   font-size: 0.86rem;
   line-height: 1.5;
   color: var(--text-muted);
@@ -1061,6 +1062,62 @@ kbd {
   border-left: 2px solid var(--accent-primary);
   padding: 8px 10px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  transition: background-color 180ms ease, padding 180ms ease;
+}
+
+.preview-sentences-stack {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.preview-sentence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 4px;
+}
+
+.preview-neighbor {
+  opacity: 0.45;
+  font-size: 0.8rem;
+  transition: opacity 180ms ease;
+}
+
+.preview-neighbor:hover {
+  opacity: 0.85;
+}
+
+.preview-eye-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.preview-eye-btn:hover,
+.preview-eye-btn:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.preview-eye-btn[aria-pressed="true"] {
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border-color: var(--accent-primary);
 }
 
 .preview-word {

@@ -37,6 +37,26 @@ cargo build --release --manifest-path "$REPO_ROOT/src-tauri/Cargo.toml"
 LAUNCHER="$REPO_ROOT/Launch_UltraSpeedReader.sh"
 chmod +x "$LAUNCHER"
 
+# Install desktop entry & hicolor icon so Wayland/X11 taskbars display the app icon
+XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+ICON_DIR="$XDG_DATA/icons/hicolor/512x512/apps"
+APP_DIR="$XDG_DATA/applications"
+mkdir -p "$ICON_DIR" "$APP_DIR"
+cp "$REPO_ROOT/src-tauri/icons/icon.png" "$ICON_DIR/ultra-speed-reader.png"
+cat > "$APP_DIR/ultra-speed-reader.desktop" <<EOF
+[Desktop Entry]
+Name=UltraSpeedReader
+Comment=Fast, structure-aware RSVP speed reader
+Exec=$REPO_ROOT/target/release/ultra-speed-reader
+Icon=ultra-speed-reader
+Terminal=false
+Type=Application
+Categories=Office;Education;Utility;
+StartupWMClass=ultra-speed-reader
+EOF
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" 2>/dev/null || true
+command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f "$XDG_DATA/icons/hicolor" 2>/dev/null || true
+
 echo ""
 echo "==> Done! Double-click or run:"
 echo "    $LAUNCHER"

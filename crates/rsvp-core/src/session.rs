@@ -86,6 +86,8 @@ pub struct SessionSnapshot {
     pub section_path: Option<String>,
     pub current_sentence: Option<String>,
     pub current_sentence_tokens: Vec<SentenceWordSpan>,
+    pub prev_sentence_tokens: Vec<SentenceWordSpan>,
+    pub next_sentence_tokens: Vec<SentenceWordSpan>,
     pub toc: Vec<TocEntry>,
     pub speed_samples: Vec<SpeedSample>,
     pub stats: SessionStats,
@@ -104,6 +106,7 @@ pub struct ReaderSession {
     scientific: ScientificConfig,
     orp_enabled: bool,
     countdown_seconds: u8,
+    resume_countdown_enabled: bool,
     ramp_from_wpm: u32,
     ramp_step: usize,
     ramp_total_steps: usize,
@@ -133,6 +136,7 @@ impl ReaderSession {
             scientific: ScientificConfig::default(),
             orp_enabled: false,
             countdown_seconds: COUNTDOWN_SECONDS,
+            resume_countdown_enabled: false,
             ramp_from_wpm: DEFAULT_WPM,
             ramp_step: 0,
             ramp_total_steps: 0,
@@ -151,11 +155,11 @@ impl ReaderSession {
         self.ramp_total_steps = SPEED_DIP_RAMP_WORDS;
     }
 
-    fn sentence_word_spans_at(&self, token_idx: usize) -> Vec<SentenceWordSpan> {
-        let Some(tok) = self.tokens.get(token_idx) else {
-            return Vec::new();
-        };
-        let s_idx = tok.sentence_idx;
+    fn sentence_word_spans_for_sentence(
+        &self,
+        s_idx: usize,
+        active_token_idx: Option<usize>,
+    ) -> Vec<SentenceWordSpan> {
         let mut spans: Vec<SentenceWordSpan> = Vec::new();
         let mut i = 0;
 
@@ -177,7 +181,7 @@ impl ReaderSession {
                 spans.push(SentenceWordSpan {
                     index: i,
                     text: t.text.clone(),
-                    is_current: i == token_idx,
+                    is_current: active_token_idx == Some(i),
                     is_math: true,
                 });
                 i += 1;
@@ -189,7 +193,7 @@ impl ReaderSession {
 
             loop {
                 let cur = &self.tokens[i];
-                if i == token_idx {
+                if active_token_idx == Some(i) {
                     is_current = true;
                 }
                 if cur.joined_next && cur.soft_hyphen_split {
@@ -214,6 +218,13 @@ impl ReaderSession {
             });
         }
         spans
+    }
+
+    fn sentence_word_spans_at(&self, token_idx: usize) -> Vec<SentenceWordSpan> {
+        let Some(tok) = self.tokens.get(token_idx) else {
+            return Vec::new();
+        };
+        self.sentence_word_spans_for_sentence(tok.sentence_idx, Some(token_idx))
     }
 
     fn sentence_text_at(&self, token_idx: usize) -> Option<String> {
@@ -253,6 +264,10 @@ impl ReaderSession {
 
     pub fn set_countdown_seconds(&mut self, secs: u8) {
         self.countdown_seconds = secs.min(5);
+    }
+
+    pub fn set_resume_countdown(&mut self, enabled: bool) {
+        self.resume_countdown_enabled = enabled;
     }
 
     pub fn raw_text(&self) -> &str {
@@ -430,8 +445,14 @@ impl ReaderSession {
 
     pub fn resume(&mut self) -> SessionSnapshot {
         if self.state == ReaderState::Paused {
-            self.state = ReaderState::Playing;
             self.init_soft_start_ramp();
+            if self.resume_countdown_enabled && self.countdown_seconds > 0 {
+                self.state = ReaderState::Countdown {
+                    remaining: self.countdown_seconds,
+                };
+            } else {
+                self.state = ReaderState::Playing;
+            }
         }
         self.snapshot()
     }
@@ -629,6 +650,18 @@ impl ReaderSession {
         } else {
             self.sentence_word_spans_at(lookup_idx)
         };
+        let (prev_sentence_tokens, next_sentence_tokens) = match current_tok {
+            Some(tok) => {
+                let prev = tok
+                    .sentence_idx
+                    .checked_sub(1)
+                    .map(|s| self.sentence_word_spans_for_sentence(s, None))
+                    .unwrap_or_default();
+                let next = self.sentence_word_spans_for_sentence(tok.sentence_idx + 1, None);
+                (prev, next)
+            }
+            None => (Vec::new(), Vec::new()),
+        };
         let current_sentence = if current_sentence_tokens.is_empty() {
             None
         } else {
@@ -661,6 +694,8 @@ impl ReaderSession {
             section_path,
             current_sentence,
             current_sentence_tokens,
+            prev_sentence_tokens,
+            next_sentence_tokens,
             toc: self.toc.clone(),
             speed_samples: self.speed_samples.clone(),
             stats: SessionStats {

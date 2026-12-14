@@ -146,3 +146,34 @@ fn step_seconds_jumps_proportional_to_wpm() {
     let back = session.step_seconds(-5);
     assert_eq!(back.index, 0);
 }
+
+#[test]
+fn snapshot_includes_prev_and_next_sentence_tokens_and_supports_resume_countdown() {
+    use rsvp_core::session::ReaderState;
+
+    let mut session = ReaderSession::new();
+    session.set_countdown_seconds(2);
+    session.set_resume_countdown(true);
+    session
+        .start("First sentence here. Second sentence middle. Third sentence end.", 300, 0)
+        .unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    // Advance into middle sentence
+    session.step_sentence(1);
+    let paused = session.pause();
+
+    let prev_words: Vec<&str> = paused.prev_sentence_tokens.iter().map(|s| s.text.as_str()).collect();
+    let cur_words: Vec<&str> = paused.current_sentence_tokens.iter().map(|s| s.text.as_str()).collect();
+    let next_words: Vec<&str> = paused.next_sentence_tokens.iter().map(|s| s.text.as_str()).collect();
+
+    assert_eq!(prev_words, vec!["First", "sentence", "here."]);
+    assert_eq!(cur_words, vec!["Second", "sentence", "middle."]);
+    assert_eq!(next_words, vec!["Third", "sentence", "end."]);
+
+    // Resume with resume_countdown_enabled -> enters Countdown(2) before Playing
+    let resumed = session.resume();
+    assert_eq!(resumed.state, ReaderState::Countdown { remaining: 2 });
+    assert_eq!(session.tick_countdown().state, ReaderState::Countdown { remaining: 1 });
+    assert_eq!(session.tick_countdown().state, ReaderState::Playing);
+}

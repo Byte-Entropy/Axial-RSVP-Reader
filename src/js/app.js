@@ -41,6 +41,7 @@ export function initApp(doc = document, win = window, options = {}) {
     toggleSplitLong: doc.getElementById("toggle-split-long"),
     fontScaleSelect: doc.getElementById("font-scale-select"),
     countdownSelect: doc.getElementById("countdown-select"),
+    toggleResumeCountdown: doc.getElementById("toggle-resume-countdown"),
     layoutOrderList: doc.getElementById("layout-order-list"),
     resetLayoutBtn: doc.getElementById("reset-layout-btn"),
     historyList: doc.getElementById("history-list"),
@@ -69,6 +70,10 @@ export function initApp(doc = document, win = window, options = {}) {
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     bookmarkBtn: doc.getElementById("bookmark-btn"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
+    previewPrevSentence: doc.getElementById("preview-prev-sentence"),
+    previewCurSentence: doc.getElementById("preview-cur-sentence"),
+    previewNextSentence: doc.getElementById("preview-next-sentence"),
+    toggleContextEyeBtn: doc.getElementById("toggle-context-eye-btn"),
     bookmarksCard: doc.getElementById("bookmarks-card"),
     bookmarksCount: doc.getElementById("bookmarks-count"),
     bookmarksBody: doc.getElementById("bookmarks-body"),
@@ -110,6 +115,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
+  let expandedSentenceContext = false;
+  let lastPreviewState = { current: null, prev: [], next: [], fallbackText: "" };
   const DEFAULT_PANEL_ORDER = ["outline", "stage", "controls", "chart", "bookmarks"];
   const DEFAULT_HIDDEN_PANELS = ["outline"];
   const PANEL_LABELS = {
@@ -384,7 +391,32 @@ export function initApp(doc = document, win = window, options = {}) {
     els.readerScreen.setAttribute("data-state", kind);
   }
 
-  function updateAmbientContext(sectionPath, currentSentence, showSentencePreview, sentenceTokens = null) {
+  function renderWordSpanRow(container, tokens) {
+    if (!container) return;
+    container.innerHTML = "";
+    if (!Array.isArray(tokens) || tokens.length === 0) return;
+    for (const tok of tokens) {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      const classes = ["preview-word"];
+      if (tok.is_current) classes.push("is-current");
+      if (tok.is_math) classes.push("is-math");
+      btn.className = classes.join(" ");
+      btn.dataset.index = String(tok.index);
+      btn.textContent = tok.text;
+      btn.addEventListener("click", () => void handleJumpToIndex(tok.index));
+      container.appendChild(btn);
+    }
+  }
+
+  function updateAmbientContext(
+    sectionPath,
+    currentSentence,
+    showSentencePreview,
+    sentenceTokens = null,
+    prevTokens = null,
+    nextTokens = null
+  ) {
     currentSectionPath = sectionPath || null;
     if (els.sectionBreadcrumb) {
       if (sectionPath) {
@@ -396,23 +428,31 @@ export function initApp(doc = document, win = window, options = {}) {
       }
     }
     if (els.pausedSentencePreview) {
-      els.pausedSentencePreview.innerHTML = "";
-      if (showSentencePreview && Array.isArray(sentenceTokens) && sentenceTokens.length > 0) {
-        for (const tok of sentenceTokens) {
-          const btn = doc.createElement("button");
-          btn.type = "button";
-          const classes = ["preview-word"];
-          if (tok.is_current) classes.push("is-current");
-          if (tok.is_math) classes.push("is-math");
-          btn.className = classes.join(" ");
-          btn.dataset.index = String(tok.index);
-          btn.textContent = tok.text;
-          btn.addEventListener("click", () => void handleJumpToIndex(tok.index));
-          els.pausedSentencePreview.appendChild(btn);
+      lastPreviewState = {
+        current: sentenceTokens,
+        prev: prevTokens || [],
+        next: nextTokens || [],
+        fallbackText: currentSentence || "",
+      };
+      const hasCurTokens = Array.isArray(sentenceTokens) && sentenceTokens.length > 0;
+      if (showSentencePreview && (hasCurTokens || currentSentence)) {
+        if (hasCurTokens) {
+          renderWordSpanRow(els.previewCurSentence, sentenceTokens);
+        } else if (els.previewCurSentence) {
+          els.previewCurSentence.textContent = currentSentence;
         }
-        els.pausedSentencePreview.classList.remove("hidden");
-      } else if (showSentencePreview && currentSentence) {
-        els.pausedSentencePreview.textContent = currentSentence;
+
+        const showPrev = expandedSentenceContext && lastPreviewState.prev.length > 0;
+        const showNext = expandedSentenceContext && lastPreviewState.next.length > 0;
+        if (els.previewPrevSentence) {
+          renderWordSpanRow(els.previewPrevSentence, showPrev ? lastPreviewState.prev : []);
+          els.previewPrevSentence.classList.toggle("hidden", !showPrev);
+        }
+        if (els.previewNextSentence) {
+          renderWordSpanRow(els.previewNextSentence, showNext ? lastPreviewState.next : []);
+          els.previewNextSentence.classList.toggle("hidden", !showNext);
+        }
+        els.toggleContextEyeBtn?.setAttribute("aria-pressed", String(expandedSentenceContext));
         els.pausedSentencePreview.classList.remove("hidden");
       } else {
         els.pausedSentencePreview.classList.add("hidden");
@@ -633,12 +673,14 @@ export function initApp(doc = document, win = window, options = {}) {
     setReaderState(snap.state?.kind ?? "idle");
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
-    setTheatreMode(currentStateKind === "playing");
+    setTheatreMode(currentStateKind === "playing" || currentStateKind === "countdown");
     updateAmbientContext(
       snap.section_path,
       snap.current_sentence,
       currentStateKind === "paused",
-      snap.current_sentence_tokens
+      snap.current_sentence_tokens,
+      snap.prev_sentence_tokens,
+      snap.next_sentence_tokens
     );
     renderOutlineTray();
     if (Array.isArray(snap.speed_samples)) {
@@ -689,6 +731,7 @@ export function initApp(doc = document, win = window, options = {}) {
       split_long_words_enabled: Boolean(els.toggleSplitLong?.checked ?? false),
       font_scale: els.fontScaleSelect?.value ?? "default",
       countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
+      resume_countdown_enabled: Boolean(els.toggleResumeCountdown?.checked ?? false),
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
       reader_panel_order: readerPanelOrder,
@@ -725,6 +768,9 @@ export function initApp(doc = document, win = window, options = {}) {
     );
     if (els.countdownSelect) {
       els.countdownSelect.value = String(prefs.countdown_seconds ?? 3);
+    }
+    if (els.toggleResumeCountdown) {
+      els.toggleResumeCountdown.checked = Boolean(prefs.resume_countdown_enabled ?? false);
     }
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
@@ -881,7 +927,9 @@ export function initApp(doc = document, win = window, options = {}) {
       const snap = await invoke("resume_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
-      if (snap.state?.kind === "playing") {
+      if (snap.state?.kind === "countdown") {
+        scheduleCountdown(token);
+      } else if (snap.state?.kind === "playing") {
         void runPlaybackLoop(token);
       }
     }
@@ -920,7 +968,9 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.section_path,
       snap.current_sentence,
       snap.state?.kind === "paused",
-      snap.current_sentence_tokens
+      snap.current_sentence_tokens,
+      snap.prev_sentence_tokens,
+      snap.next_sentence_tokens
     );
     if (snap.state?.kind === "paused") {
       const isCard =
@@ -958,7 +1008,9 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.section_path,
       snap.current_sentence,
       snap.state?.kind === "paused",
-      snap.current_sentence_tokens
+      snap.current_sentence_tokens,
+      snap.prev_sentence_tokens,
+      snap.next_sentence_tokens
     );
     if (snap.state?.kind === "paused") {
       const isCard =
@@ -1238,6 +1290,18 @@ export function initApp(doc = document, win = window, options = {}) {
     void persistPreferences();
   });
   els.countdownSelect?.addEventListener("change", () => void persistPreferences());
+  els.toggleResumeCountdown?.addEventListener("change", () => void persistPreferences());
+  els.toggleContextEyeBtn?.addEventListener("click", () => {
+    expandedSentenceContext = !expandedSentenceContext;
+    updateAmbientContext(
+      currentSectionPath,
+      lastPreviewState.fallbackText,
+      currentStateKind === "paused",
+      lastPreviewState.current,
+      lastPreviewState.prev,
+      lastPreviewState.next
+    );
+  });
   els.resetLayoutBtn?.addEventListener("click", () => {
     applyPanelLayout(DEFAULT_PANEL_ORDER, DEFAULT_HIDDEN_PANELS);
     void persistPreferences();

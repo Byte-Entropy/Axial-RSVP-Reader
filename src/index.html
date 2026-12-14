@@ -189,6 +189,11 @@
                   <option value="3" selected>3s (Default)</option>
                 </select>
               </label>
+
+              <label class="toggle-chip">
+                <input id="toggle-resume-countdown" type="checkbox" />
+                <span>Timer After Pause</span>
+              </label>
             </div>
           </div>
         </details>
@@ -250,7 +255,26 @@
               ☆ Bookmark
             </button>
           </div>
-          <div id="paused-sentence-preview" class="paused-sentence-preview hidden"></div>
+          <div id="paused-sentence-preview" class="paused-sentence-preview hidden">
+            <div class="preview-sentences-stack">
+              <div id="preview-prev-sentence" class="preview-sentence-row preview-neighbor hidden"></div>
+              <div id="preview-cur-sentence" class="preview-sentence-row preview-current-row"></div>
+              <div id="preview-next-sentence" class="preview-sentence-row preview-neighbor hidden"></div>
+            </div>
+            <button
+              id="toggle-context-eye-btn"
+              type="button"
+              class="preview-eye-btn"
+              aria-pressed="false"
+              title="Toggle surrounding sentences (previous & next)"
+              aria-label="Toggle surrounding sentences"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="rsvp-viewport" aria-live="off">
