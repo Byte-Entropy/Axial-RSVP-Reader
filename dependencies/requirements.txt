@@ -1,0 +1,39 @@
+UltraSpeedReader — Build & Runtime Dependencies
+================================================
+
+Core Toolchain (Windows, Linux, macOS)
+--------------------------------------
+- Rust toolchain (rustc >= 1.77, cargo): https://rustup.rs
+
+Linux System Libraries (for native Tauri v2 WebView)
+----------------------------------------------------
+- webkit2gtk-4.1
+- gtk3
+- libayatana-appindicator (or libappindicator-gtk3)
+- librsvg
+- openssl / pkg-config
+
+Distro install commands:
+  Arch Linux:
+    sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg
+  Debian / Ubuntu:
+    sudo apt update && sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  Fedora:
+    sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel
+
+Windows Prerequisites
+---------------------
+- Microsoft C++ Build Tools (Desktop development with C++):
+  https://visualstudio.microsoft.com/visual-cpp-build-tools/
+- Microsoft Edge WebView2 Runtime (preinstalled on Windows 10/11):
+  https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+
+Optional (for running frontend E2E tests only)
+----------------------------------------------
+- Node.js >= 20 and npm (used only by `npm test`, not required to build or run the app)
+
+Optional (for Mobile .aab / .ipa builds via Tauri v2)
+-----------------------------------------------------
+- Tauri CLI: cargo install tauri-cli --version "^2"
+- Android SDK & NDK (for `cargo tauri android build`)
+- Xcode (macOS only, for `cargo tauri ios build`)
