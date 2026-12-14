@@ -91,6 +91,16 @@ pub fn step_word(state: State<'_, AppState>, delta: isize) -> Result<SessionSnap
 }
 
 #[tauri::command]
+pub fn step_sentence(state: State<'_, AppState>, delta: isize) -> Result<SessionSnapshot, String> {
+    Ok(lock_service(&state)?.step_sentence(delta))
+}
+
+#[tauri::command]
+pub fn step_paragraph(state: State<'_, AppState>, delta: isize) -> Result<SessionSnapshot, String> {
+    Ok(lock_service(&state)?.step_paragraph(delta))
+}
+
+#[tauri::command]
 pub fn get_snapshot(state: State<'_, AppState>) -> Result<SessionSnapshot, String> {
     Ok(lock_service(&state)?.get_snapshot())
 }

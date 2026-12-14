@@ -34,10 +34,14 @@ export function initApp(doc = document, win = window, options = {}) {
     wordLeft: doc.getElementById("word-left"),
     wordFocal: doc.getElementById("word-focal"),
     wordRight: doc.getElementById("word-right"),
+    sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
+    pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
     readerStateLabel: doc.getElementById("reader-state-label"),
+    stepSentBackBtn: doc.getElementById("step-sent-back-btn"),
     stepBackBtn: doc.getElementById("step-back-btn"),
     pauseBtn: doc.getElementById("pause-btn"),
     stepFwdBtn: doc.getElementById("step-fwd-btn"),
+    stepSentFwdBtn: doc.getElementById("step-sent-fwd-btn"),
     stopBtn: doc.getElementById("stop-btn"),
     readerWpmSlider: doc.getElementById("reader-wpm-slider"),
     readerWpmValue: doc.getElementById("reader-wpm-value"),
@@ -76,6 +80,27 @@ export function initApp(doc = document, win = window, options = {}) {
 
   function setTheatreMode(active) {
     doc.body.classList.toggle("theatre-active", Boolean(active));
+  }
+
+  function updateAmbientContext(sectionPath, currentSentence, showSentencePreview) {
+    if (els.sectionBreadcrumb) {
+      if (sectionPath) {
+        els.sectionBreadcrumb.textContent = sectionPath;
+        els.sectionBreadcrumb.classList.remove("hidden");
+      } else {
+        els.sectionBreadcrumb.textContent = "";
+        els.sectionBreadcrumb.classList.add("hidden");
+      }
+    }
+    if (els.pausedSentencePreview) {
+      if (showSentencePreview && currentSentence) {
+        els.pausedSentencePreview.textContent = currentSentence;
+        els.pausedSentencePreview.classList.remove("hidden");
+      } else {
+        els.pausedSentencePreview.textContent = "";
+        els.pausedSentencePreview.classList.add("hidden");
+      }
+    }
   }
 
   function showError(msg) {
@@ -128,6 +153,11 @@ export function initApp(doc = document, win = window, options = {}) {
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
     setTheatreMode(currentStateKind === "playing");
+    updateAmbientContext(
+      snap.section_path,
+      snap.current_sentence,
+      currentStateKind === "paused"
+    );
     if (Array.isArray(snap.speed_samples)) {
       speedSamples = snap.speed_samples;
       updateChart();
@@ -260,6 +290,7 @@ export function initApp(doc = document, win = window, options = {}) {
 
     currentStateKind = frame.state?.kind ?? "playing";
     setTheatreMode(currentStateKind === "playing");
+    updateAmbientContext(frame.section_path, frame.current_sentence, false);
     setWordText(frame.left, frame.focal, frame.right, orpEnabled);
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
@@ -347,13 +378,24 @@ export function initApp(doc = document, win = window, options = {}) {
     updateChart();
   }
 
-  async function handleStep(delta) {
-    const snap = await invoke("step_word", { delta });
+  async function handleStep(delta, mode = "word") {
+    const cmd =
+      mode === "sentence"
+        ? "step_sentence"
+        : mode === "paragraph"
+          ? "step_paragraph"
+          : "step_word";
+    const snap = await invoke(cmd, { delta });
     if (snap.state?.kind && snap.state.kind !== currentStateKind) {
       applySnapshot(snap);
       return;
     }
     updateProgress(snap.index, snap.total);
+    updateAmbientContext(
+      snap.section_path,
+      snap.current_sentence,
+      snap.state?.kind === "paused"
+    );
     if (snap.state?.kind === "paused" && snap.current_word) {
       setWordText("", snap.current_word, "", false);
     }
@@ -396,8 +438,10 @@ export function initApp(doc = document, win = window, options = {}) {
   els.startBtn.addEventListener("click", () => void handleStart());
   els.pauseBtn.addEventListener("click", () => void handlePauseToggle());
   els.stopBtn.addEventListener("click", () => void handleStop());
-  els.stepBackBtn.addEventListener("click", () => void handleStep(-5));
-  els.stepFwdBtn.addEventListener("click", () => void handleStep(5));
+  els.stepSentBackBtn?.addEventListener("click", () => void handleStep(-1, "sentence"));
+  els.stepBackBtn.addEventListener("click", () => void handleStep(-5, "word"));
+  els.stepFwdBtn.addEventListener("click", () => void handleStep(5, "word"));
+  els.stepSentFwdBtn?.addEventListener("click", () => void handleStep(1, "sentence"));
   els.readerWpmSlider.addEventListener("input", () => {
     void handleLiveWpmChange(els.readerWpmSlider.value);
   });
@@ -416,10 +460,34 @@ export function initApp(doc = document, win = window, options = {}) {
       void handleStop();
     } else if (event.code === "ArrowLeft") {
       event.preventDefault();
-      void handleStep(-5);
+      if (event.ctrlKey && event.shiftKey) {
+        void handleStep(-1, "paragraph");
+      } else if (event.ctrlKey) {
+        void handleStep(-1, "sentence");
+      } else {
+        void handleStep(-5, "word");
+      }
     } else if (event.code === "ArrowRight") {
       event.preventDefault();
-      void handleStep(5);
+      if (event.ctrlKey && event.shiftKey) {
+        void handleStep(1, "paragraph");
+      } else if (event.ctrlKey) {
+        void handleStep(1, "sentence");
+      } else {
+        void handleStep(5, "word");
+      }
+    } else if (event.key === "[") {
+      event.preventDefault();
+      void handleStep(-1, "sentence");
+    } else if (event.key === "]") {
+      event.preventDefault();
+      void handleStep(1, "sentence");
+    } else if (event.key === "{") {
+      event.preventDefault();
+      void handleStep(-1, "paragraph");
+    } else if (event.key === "}") {
+      event.preventDefault();
+      void handleStep(1, "paragraph");
     } else if (event.code === "ArrowUp") {
       event.preventDefault();
       const next = sanitizeWpm(Number(els.readerWpmSlider.value) + 20);

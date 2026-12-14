@@ -2,10 +2,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::orp::split_orp;
 use crate::pacer::{clamp_wpm, effective_wpm, ramp_wpm, word_delay_ms, PacingConfig, DEFAULT_WPM};
-use crate::tokenizer::{tokenize, Token};
+use crate::tokenizer::{tokenize, Token, TokenKind};
 
 pub const COUNTDOWN_SECONDS: u8 = 3;
 pub const LIVE_RAMP_WORDS: usize = 10;
+pub const SPEED_DIP_RATIO: f64 = 0.80;
+pub const SPEED_DIP_RAMP_WORDS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -28,6 +30,11 @@ pub struct WordFrame {
     pub effective_wpm: u32,
     pub delay_ms: u64,
     pub state: ReaderState,
+    pub section_path: Option<String>,
+    pub current_sentence: Option<String>,
+    pub kind: TokenKind,
+    pub card_title: Option<String>,
+    pub card_body: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +51,8 @@ pub struct SessionSnapshot {
     pub target_wpm: u32,
     pub effective_wpm: u32,
     pub current_word: Option<String>,
+    pub section_path: Option<String>,
+    pub current_sentence: Option<String>,
     pub speed_samples: Vec<SpeedSample>,
 }
 
@@ -87,6 +96,29 @@ impl ReaderSession {
         }
     }
 
+    fn trigger_speed_dip_recovery(&mut self) {
+        let dipped = clamp_wpm((self.target_wpm as f64 * SPEED_DIP_RATIO).round() as u32);
+        self.effective_wpm = dipped;
+        self.ramp_from_wpm = dipped;
+        self.ramp_step = 0;
+        self.ramp_total_steps = SPEED_DIP_RAMP_WORDS;
+    }
+
+    fn sentence_text_at(&self, token_idx: usize) -> Option<String> {
+        let tok = self.tokens.get(token_idx)?;
+        let s_idx = tok.sentence_idx;
+        let words: Vec<&str> = self
+            .tokens
+            .iter()
+            .filter(|t| t.sentence_idx == s_idx && matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge))
+            .map(|t| t.text.as_str())
+            .collect();
+        if words.is_empty() {
+            None
+        } else {
+            Some(words.join(" "))
+        }
+    }
     fn init_soft_start_ramp(&mut self) {
         if self.pacing.soft_start_enabled && self.pacing.soft_start_words > 0 {
             self.ramp_from_wpm = effective_wpm(self.target_wpm, 0, &self.pacing);
@@ -169,7 +201,7 @@ impl ReaderSession {
             return None;
         }
 
-        let token = &self.tokens[self.index];
+        let token = self.tokens[self.index].clone();
         let eff_wpm = if self.ramp_total_steps > 0 && self.ramp_step < self.ramp_total_steps {
             let val = ramp_wpm(
                 self.ramp_from_wpm,
@@ -185,10 +217,11 @@ impl ReaderSession {
         } else {
             self.target_wpm
         };
-        let delay_ms = word_delay_ms(token, eff_wpm, &self.pacing);
+        let delay_ms = word_delay_ms(&token, eff_wpm, &self.pacing);
         let current_idx = self.index;
+        let current_sentence = self.sentence_text_at(current_idx);
 
-        let (left, focal, right) = if self.orp_enabled {
+        let (left, focal, right) = if self.orp_enabled && token.kind == TokenKind::Word {
             let parts = split_orp(&token.text);
             (parts.left, parts.focal, parts.right)
         } else {
@@ -203,7 +236,7 @@ impl ReaderSession {
         self.index += 1;
 
         Some(WordFrame {
-            word: token.text.clone(),
+            word: token.text,
             left,
             focal,
             right,
@@ -212,6 +245,11 @@ impl ReaderSession {
             effective_wpm: eff_wpm,
             delay_ms,
             state: self.state,
+            section_path: token.section_path,
+            current_sentence,
+            kind: token.kind,
+            card_title: token.card_title,
+            card_body: token.card_body,
         })
     }
 
@@ -270,6 +308,94 @@ impl ReaderSession {
         let max_idx = self.tokens.len().saturating_sub(1) as isize;
         let next = (self.index as isize + delta).clamp(0, max_idx) as usize;
         self.index = next;
+        if delta < 0 {
+            self.trigger_speed_dip_recovery();
+        }
+        if self.state == ReaderState::Finished && self.index < self.tokens.len() {
+            self.state = ReaderState::Paused;
+        }
+        self.snapshot()
+    }
+
+    pub fn step_sentence(&mut self, delta: isize) -> SessionSnapshot {
+        if self.tokens.is_empty() {
+            return self.snapshot();
+        }
+        // `self.index` points to the next word to display; the currently visible word is `index.saturating_sub(1)` when playing.
+        let anchor = self.index.saturating_sub(1).min(self.tokens.len() - 1);
+        let cur_sentence = self.tokens[anchor].sentence_idx;
+        let cur_sentence_start = self
+            .tokens
+            .iter()
+            .position(|t| t.sentence_idx == cur_sentence)
+            .unwrap_or(0);
+
+        let target_idx = if delta < 0 {
+            if anchor > cur_sentence_start {
+                cur_sentence_start
+            } else {
+                let target_s = cur_sentence.saturating_sub(delta.unsigned_abs());
+                self.tokens
+                    .iter()
+                    .position(|t| t.sentence_idx == target_s)
+                    .unwrap_or(0)
+            }
+        } else if delta > 0 {
+            let target_s = cur_sentence + delta as usize;
+            self.tokens
+                .iter()
+                .position(|t| t.sentence_idx >= target_s)
+                .unwrap_or(self.tokens.len() - 1)
+        } else {
+            self.index.min(self.tokens.len() - 1)
+        };
+
+        self.index = target_idx;
+        if delta < 0 {
+            self.trigger_speed_dip_recovery();
+        }
+        if self.state == ReaderState::Finished && self.index < self.tokens.len() {
+            self.state = ReaderState::Paused;
+        }
+        self.snapshot()
+    }
+
+    pub fn step_paragraph(&mut self, delta: isize) -> SessionSnapshot {
+        if self.tokens.is_empty() {
+            return self.snapshot();
+        }
+        let anchor = self.index.saturating_sub(1).min(self.tokens.len() - 1);
+        let cur_para = self.tokens[anchor].paragraph_idx;
+        let cur_para_start = self
+            .tokens
+            .iter()
+            .position(|t| t.paragraph_idx == cur_para)
+            .unwrap_or(0);
+
+        let target_idx = if delta < 0 {
+            if anchor > cur_para_start && self.index > cur_para_start {
+                cur_para_start
+            } else {
+                let target_p = cur_para.saturating_sub(delta.unsigned_abs());
+                self.tokens
+                    .iter()
+                    .position(|t| t.paragraph_idx == target_p)
+                    .unwrap_or(0)
+            }
+        } else if delta > 0 {
+            let target_p = cur_para + delta as usize;
+            self.tokens
+                .iter()
+                .position(|t| t.paragraph_idx >= target_p)
+                .unwrap_or(self.tokens.len() - 1)
+        } else {
+            self.index.min(self.tokens.len() - 1)
+        };
+
+        self.index = target_idx;
+        if delta < 0 {
+            self.trigger_speed_dip_recovery();
+        }
         if self.state == ReaderState::Finished && self.index < self.tokens.len() {
             self.state = ReaderState::Paused;
         }
@@ -277,10 +403,18 @@ impl ReaderSession {
     }
 
     pub fn snapshot(&self) -> SessionSnapshot {
-        let current_word = if self.index < self.tokens.len() {
-            Some(self.tokens[self.index].text.clone())
+        let lookup_idx = if self.index < self.tokens.len() {
+            self.index
         } else {
-            self.tokens.last().map(|t| t.text.clone())
+            self.tokens.len().saturating_sub(1)
+        };
+        let current_tok = self.tokens.get(lookup_idx);
+        let current_word = current_tok.map(|t| t.text.clone());
+        let section_path = current_tok.and_then(|t| t.section_path.clone());
+        let current_sentence = if self.tokens.is_empty() {
+            None
+        } else {
+            self.sentence_text_at(lookup_idx)
         };
         SessionSnapshot {
             state: self.state,
@@ -289,6 +423,8 @@ impl ReaderSession {
             target_wpm: self.target_wpm,
             effective_wpm: self.effective_wpm,
             current_word,
+            section_path,
+            current_sentence,
             speed_samples: self.speed_samples.clone(),
         }
     }

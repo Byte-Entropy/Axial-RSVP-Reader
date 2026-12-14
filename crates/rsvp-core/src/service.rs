@@ -127,6 +127,14 @@ impl AppService {
         self.session.step_word(delta)
     }
 
+    pub fn step_sentence(&mut self, delta: isize) -> SessionSnapshot {
+        self.session.step_sentence(delta)
+    }
+
+    pub fn step_paragraph(&mut self, delta: isize) -> SessionSnapshot {
+        self.session.step_paragraph(delta)
+    }
+
     pub fn get_snapshot(&self) -> SessionSnapshot {
         self.session.snapshot()
     }

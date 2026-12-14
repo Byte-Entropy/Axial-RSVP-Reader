@@ -30,6 +30,8 @@ pub fn run() {
             commands::stop_session,
             commands::set_wpm,
             commands::step_word,
+            commands::step_sentence,
+            commands::step_paragraph,
             commands::get_snapshot,
         ])
         .run(tauri::generate_context!())
