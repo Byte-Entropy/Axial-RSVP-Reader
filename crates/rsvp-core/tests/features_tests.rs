@@ -189,3 +189,76 @@ fn session_wires_orp_soft_start_punctuation_and_speed_samples() {
     assert_eq!(snap.speed_samples[0].wpm, 200);
     assert_eq!(snap.speed_samples[4].wpm, 200);
 }
+
+#[test]
+fn live_speed_bump_up_ramps_smoothly_while_bump_down_is_immediate() {
+    let mut session = ReaderSession::new();
+    session.configure(
+        PacingConfig {
+            soft_start_enabled: false,
+            soft_start_words: 10,
+            soft_start_ratio: 0.40,
+            punctuation_pacing_enabled: false,
+        },
+        false,
+    );
+
+    let words = (0..30).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
+    session.start(&words, 300, 0).unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.tick_countdown();
+
+    // First word plays at 300 WPM
+    let f0 = session.next_word().unwrap();
+    assert_eq!(f0.effective_wpm, 300);
+
+    // Live bump UP: 300 -> 600 must NOT jump immediately to 600; it must ramp smoothly
+    session.set_wpm(600);
+    let mut ramped = Vec::new();
+    for _ in 0..12 {
+        ramped.push(session.next_word().unwrap().effective_wpm);
+    }
+    assert!(
+        ramped[0] < 600,
+        "expected gradual ramp-up on first word after bump, got {}",
+        ramped[0]
+    );
+    assert!(ramped[0] >= 300);
+    // Monotonically non-decreasing and reaches 600 by end of ramp
+    for pair in ramped.windows(2) {
+        assert!(pair[1] >= pair[0], "ramp must be monotonic: {ramped:?}");
+    }
+    assert_eq!(*ramped.last().unwrap(), 600);
+
+    // Live bump DOWN: 600 -> 250 must take effect IMMEDIATELY on the very next word
+    session.set_wpm(250);
+    let down = session.next_word().unwrap();
+    assert_eq!(down.effective_wpm, 250);
+}
+
+#[test]
+fn user_preferences_persist_theme_and_show_speed_chart_with_defaults() {
+    use rsvp_core::storage::{Storage, UserPreferences};
+    use tempfile::TempDir;
+
+    let dir = TempDir::new().unwrap();
+    let storage = Storage::new(dir.path().to_path_buf());
+
+    // Default config has dark theme and speed chart visible
+    let cfg = storage.load_config();
+    assert_eq!(cfg.preferences.theme, "dark");
+    assert!(cfg.preferences.show_speed_chart);
+
+    // Saving light theme + hidden chart persists cleanly
+    let prefs = UserPreferences {
+        theme: "light".to_string(),
+        show_speed_chart: false,
+        ..cfg.preferences
+    };
+    storage.save_preferences(prefs).unwrap();
+
+    let reloaded = storage.load_config();
+    assert_eq!(reloaded.preferences.theme, "light");
+    assert!(!reloaded.preferences.show_speed_chart);
+}

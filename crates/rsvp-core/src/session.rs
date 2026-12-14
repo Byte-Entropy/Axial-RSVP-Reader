@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::orp::split_orp;
-use crate::pacer::{clamp_wpm, effective_wpm, word_delay_ms, PacingConfig, DEFAULT_WPM};
+use crate::pacer::{clamp_wpm, effective_wpm, ramp_wpm, word_delay_ms, PacingConfig, DEFAULT_WPM};
 use crate::tokenizer::{tokenize, Token};
 
 pub const COUNTDOWN_SECONDS: u8 = 3;
+pub const LIVE_RAMP_WORDS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -56,7 +57,9 @@ pub struct ReaderSession {
     state: ReaderState,
     pacing: PacingConfig,
     orp_enabled: bool,
-    words_since_ramp: usize,
+    ramp_from_wpm: u32,
+    ramp_step: usize,
+    ramp_total_steps: usize,
     speed_samples: Vec<SpeedSample>,
 }
 
@@ -77,8 +80,22 @@ impl ReaderSession {
             state: ReaderState::Idle,
             pacing: PacingConfig::default(),
             orp_enabled: false,
-            words_since_ramp: 0,
+            ramp_from_wpm: DEFAULT_WPM,
+            ramp_step: 0,
+            ramp_total_steps: 0,
             speed_samples: Vec::new(),
+        }
+    }
+
+    fn init_soft_start_ramp(&mut self) {
+        if self.pacing.soft_start_enabled && self.pacing.soft_start_words > 0 {
+            self.ramp_from_wpm = effective_wpm(self.target_wpm, 0, &self.pacing);
+            self.ramp_step = 0;
+            self.ramp_total_steps = self.pacing.soft_start_words;
+        } else {
+            self.ramp_from_wpm = self.target_wpm;
+            self.ramp_step = 0;
+            self.ramp_total_steps = 0;
         }
     }
 
@@ -124,7 +141,7 @@ impl ReaderSession {
         self.state = ReaderState::Countdown {
             remaining: COUNTDOWN_SECONDS,
         };
-        self.words_since_ramp = 0;
+        self.init_soft_start_ramp();
         self.speed_samples.clear();
 
         Ok(self.snapshot())
@@ -153,7 +170,21 @@ impl ReaderSession {
         }
 
         let token = &self.tokens[self.index];
-        let eff_wpm = effective_wpm(self.target_wpm, self.words_since_ramp, &self.pacing);
+        let eff_wpm = if self.ramp_total_steps > 0 && self.ramp_step < self.ramp_total_steps {
+            let val = ramp_wpm(
+                self.ramp_from_wpm,
+                self.target_wpm,
+                self.ramp_step,
+                self.ramp_total_steps,
+            );
+            self.ramp_step += 1;
+            if self.ramp_step >= self.ramp_total_steps {
+                self.ramp_total_steps = 0;
+            }
+            val
+        } else {
+            self.target_wpm
+        };
         let delay_ms = word_delay_ms(token, eff_wpm, &self.pacing);
         let current_idx = self.index;
 
@@ -170,7 +201,6 @@ impl ReaderSession {
             wpm: eff_wpm,
         });
         self.index += 1;
-        self.words_since_ramp += 1;
 
         Some(WordFrame {
             word: token.text.clone(),
@@ -195,21 +225,40 @@ impl ReaderSession {
     pub fn resume(&mut self) -> SessionSnapshot {
         if self.state == ReaderState::Paused {
             self.state = ReaderState::Playing;
-            self.words_since_ramp = 0;
+            self.init_soft_start_ramp();
         }
         self.snapshot()
     }
 
     pub fn stop(&mut self) -> SessionSnapshot {
         self.state = ReaderState::Idle;
+        self.ramp_total_steps = 0;
         self.snapshot()
     }
 
     pub fn set_wpm(&mut self, wpm: u32) -> SessionSnapshot {
         let clamped = clamp_wpm(wpm);
         self.target_wpm = clamped;
-        if self.state != ReaderState::Playing {
+        if self.state == ReaderState::Playing {
+            if clamped > self.effective_wpm {
+                // Ramp up smoothly from current effective speed to the new target speed
+                self.ramp_from_wpm = self.effective_wpm;
+                self.ramp_step = 1;
+                self.ramp_total_steps = LIVE_RAMP_WORDS;
+            } else {
+                // Bumping down is immediate
+                self.effective_wpm = clamped;
+                self.ramp_from_wpm = clamped;
+                self.ramp_step = 0;
+                self.ramp_total_steps = 0;
+            }
+        } else {
             self.effective_wpm = clamped;
+            if matches!(self.state, ReaderState::Countdown { .. }) {
+                self.init_soft_start_ramp();
+            } else {
+                self.ramp_total_steps = 0;
+            }
         }
         self.snapshot()
     }

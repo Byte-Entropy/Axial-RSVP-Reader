@@ -51,9 +51,21 @@ pub fn effective_wpm(target_wpm: u32, words_since_start: usize, cfg: &PacingConf
     }
 
     let ratio = cfg.soft_start_ratio.clamp(0.1, 1.0);
-    let progress = ((1 + words_since_start) as f64).ln() / ((1 + cfg.soft_start_words) as f64).ln();
-    let factor = ratio + (1.0 - ratio) * progress;
-    clamp_wpm((target as f64 * factor).round() as u32)
+    let from = clamp_wpm((target as f64 * ratio).round() as u32);
+    ramp_wpm(from, target, words_since_start, cfg.soft_start_words)
+}
+
+/// Computes a smooth logarithmic ramp from `from_wpm` up to `to_wpm` over `total_steps` words.
+/// If `to_wpm <= from_wpm` or `total_steps == 0` or `step >= total_steps`, returns `to_wpm` immediately.
+pub fn ramp_wpm(from_wpm: u32, to_wpm: u32, step: usize, total_steps: usize) -> u32 {
+    let from = clamp_wpm(from_wpm);
+    let to = clamp_wpm(to_wpm);
+    if to <= from || total_steps == 0 || step >= total_steps {
+        return to;
+    }
+    let progress = ((1 + step) as f64).ln() / ((1 + total_steps) as f64).ln();
+    let val = from as f64 + (to as f64 - from as f64) * progress;
+    clamp_wpm(val.round() as u32)
 }
 
 /// Computes total display duration in milliseconds for a token, applying

@@ -20,6 +20,10 @@ pub struct UserPreferences {
     pub punctuation_pacing_enabled: bool,
     #[serde(default = "default_soft_start_words")]
     pub soft_start_words: usize,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_true")]
+    pub show_speed_chart: bool,
 }
 
 fn default_true() -> bool {
@@ -30,6 +34,10 @@ fn default_soft_start_words() -> usize {
     15
 }
 
+fn default_theme() -> String {
+    "dark".to_string()
+}
+
 impl Default for UserPreferences {
     fn default() -> Self {
         Self {
@@ -38,6 +46,8 @@ impl Default for UserPreferences {
             soft_start_enabled: true,
             punctuation_pacing_enabled: true,
             soft_start_words: 15,
+            theme: default_theme(),
+            show_speed_chart: true,
         }
     }
 }
