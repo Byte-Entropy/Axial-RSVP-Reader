@@ -81,7 +81,7 @@ fn default_reader_panel_order() -> Vec<String> {
 }
 
 fn default_hidden_reader_panels() -> Vec<String> {
-    vec!["outline".to_string()]
+    vec!["outline".to_string(), "chart".to_string()]
 }
 
 impl Default for UserPreferences {

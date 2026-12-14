@@ -177,3 +177,20 @@ fn snapshot_includes_prev_and_next_sentence_tokens_and_supports_resume_countdown
     assert_eq!(session.tick_countdown().state, ReaderState::Countdown { remaining: 1 });
     assert_eq!(session.tick_countdown().state, ReaderState::Playing);
 }
+
+#[test]
+fn get_sentence_range_supports_bidirectional_infinite_scrolling() {
+    let mut session = ReaderSession::new();
+    let doc = (0..12)
+        .map(|i| format!("Sentence number {i} here."))
+        .collect::<Vec<_>>()
+        .join(" ");
+    session.start(&doc, 300, 0).unwrap();
+    session.jump_to_index(20); // inside sentence 5
+
+    let window = session.get_sentence_range(2, 8);
+    assert_eq!(window.len(), 7);
+    assert_eq!(window.first().unwrap().sentence_idx, 2);
+    assert_eq!(window.last().unwrap().sentence_idx, 8);
+    assert!(window.iter().any(|g| g.sentence_idx == 5 && g.is_current));
+}

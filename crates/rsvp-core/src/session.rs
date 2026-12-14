@@ -62,6 +62,13 @@ pub struct SessionStats {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentenceGroup {
+    pub sentence_idx: usize,
+    pub is_current: bool,
+    pub tokens: Vec<SentenceWordSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TocEntry {
     pub title: String,
     pub section_path: String,
@@ -84,6 +91,7 @@ pub struct SessionSnapshot {
     pub current_card_title: Option<String>,
     pub current_card_body: Option<String>,
     pub section_path: Option<String>,
+    pub current_sentence_idx: usize,
     pub current_sentence: Option<String>,
     pub current_sentence_tokens: Vec<SentenceWordSpan>,
     pub prev_sentence_tokens: Vec<SentenceWordSpan>,
@@ -624,6 +632,36 @@ impl ReaderSession {
         self.snapshot()
     }
 
+    pub fn get_sentence_range(&self, start_s: usize, end_s: usize) -> Vec<SentenceGroup> {
+        if self.tokens.is_empty() || start_s > end_s {
+            return Vec::new();
+        }
+        let lookup_idx = if let Some(disp) = self.displayed_index {
+            disp.min(self.tokens.len() - 1)
+        } else if self.index < self.tokens.len() {
+            self.index
+        } else {
+            self.tokens.len() - 1
+        };
+        let cur_s = self.tokens[lookup_idx].sentence_idx;
+        let max_s = self.tokens.last().map(|t| t.sentence_idx).unwrap_or(0);
+        let clamped_end = end_s.min(max_s);
+
+        let mut groups = Vec::new();
+        for s_idx in start_s..=clamped_end {
+            let active_tok = if s_idx == cur_s { Some(lookup_idx) } else { None };
+            let tokens = self.sentence_word_spans_for_sentence(s_idx, active_tok);
+            if !tokens.is_empty() {
+                groups.push(SentenceGroup {
+                    sentence_idx: s_idx,
+                    is_current: s_idx == cur_s,
+                    tokens,
+                });
+            }
+        }
+        groups
+    }
+
     pub fn snapshot(&self) -> SessionSnapshot {
         let lookup_idx = if self.tokens.is_empty() {
             0
@@ -692,6 +730,7 @@ impl ReaderSession {
             current_card_title: current_tok.and_then(|t| t.card_title.clone()),
             current_card_body: current_tok.and_then(|t| t.card_body.clone()),
             section_path,
+            current_sentence_idx: current_tok.map(|t| t.sentence_idx).unwrap_or(0),
             current_sentence,
             current_sentence_tokens,
             prev_sentence_tokens,

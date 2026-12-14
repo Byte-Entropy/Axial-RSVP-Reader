@@ -42,6 +42,7 @@ pub fn run() {
             commands::step_paragraph,
             commands::jump_to_index,
             commands::get_snapshot,
+            commands::get_sentence_range,
             commands::ingest_file,
             commands::fetch_source,
             commands::bookmark_current,

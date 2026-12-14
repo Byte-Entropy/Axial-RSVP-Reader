@@ -55,6 +55,7 @@ export function initApp(doc = document, win = window, options = {}) {
     outlineTrayList: doc.getElementById("outline-tray-list"),
     outlineExpandBtn: doc.getElementById("outline-expand-btn"),
     touchTooltip: doc.getElementById("touch-tooltip"),
+    exitToast: doc.getElementById("exit-toast"),
     liveWpmBadge: doc.getElementById("live-wpm-badge"),
     wordDisplay: doc.getElementById("word-display"),
     wordLeft: doc.getElementById("word-left"),
@@ -121,9 +122,14 @@ export function initApp(doc = document, win = window, options = {}) {
   let expandedSentenceContext = false;
   let outlineTrayExpanded = false;
   let wakeLockSentinel = null;
+  let currentSentenceIdx = 0;
+  let loadedMinSentence = 0;
+  let loadedMaxSentence = 0;
+  let reachedSentenceEnd = false;
+  let isLoadingSentenceBatch = false;
   let lastPreviewState = { current: null, prev: [], next: [], fallbackText: "" };
   const DEFAULT_PANEL_ORDER = ["outline", "stage", "controls", "chart", "bookmarks"];
-  const DEFAULT_HIDDEN_PANELS = ["outline"];
+  const DEFAULT_HIDDEN_PANELS = ["outline", "chart"];
   const PANEL_LABELS = {
     outline: "Section Outline Tray",
     stage: "RSVP Stage",
@@ -442,15 +448,104 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   }
 
+  function createSentenceRowElement(group) {
+    const row = doc.createElement("div");
+    row.className = group.is_current
+      ? "preview-sentence-row preview-current-row"
+      : "preview-sentence-row preview-neighbor";
+    row.dataset.sentenceIdx = String(group.sentence_idx);
+    renderWordSpanRow(row, group.tokens);
+    return row;
+  }
+
+  async function loadExpandedSentenceWindow(centerIdx) {
+    if (!els.previewStack) return;
+    isLoadingSentenceBatch = true;
+    try {
+      const startS = Math.max(0, centerIdx - 5);
+      const endS = centerIdx + 5;
+      const groups = await invoke("get_sentence_range", { start_s: startS, end_s: endS });
+      if (!expandedSentenceContext || !Array.isArray(groups) || groups.length === 0) return;
+      loadedMinSentence = groups[0].sentence_idx;
+      loadedMaxSentence = groups[groups.length - 1].sentence_idx;
+      reachedSentenceEnd = loadedMaxSentence < endS;
+
+      els.previewStack.innerHTML = "";
+      let activeRow = null;
+      for (const g of groups) {
+        const row = createSentenceRowElement(g);
+        if (g.is_current) activeRow = row;
+        els.previewStack.appendChild(row);
+      }
+      if (activeRow && typeof activeRow.scrollIntoView === "function") {
+        activeRow.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    } catch {
+      // Fall back silently if bridge doesn't support get_sentence_range
+    } finally {
+      isLoadingSentenceBatch = false;
+    }
+  }
+
+  async function loadMoreSentencesUp() {
+    if (isLoadingSentenceBatch || loadedMinSentence <= 0 || !els.previewStack) return;
+    isLoadingSentenceBatch = true;
+    try {
+      const endS = loadedMinSentence - 1;
+      const startS = Math.max(0, loadedMinSentence - 6);
+      const groups = await invoke("get_sentence_range", { start_s: startS, end_s: endS });
+      if (!Array.isArray(groups) || groups.length === 0) return;
+      const prevHeight = els.previewStack.scrollHeight;
+      const firstChild = els.previewStack.firstChild;
+      for (const g of groups) {
+        els.previewStack.insertBefore(createSentenceRowElement(g), firstChild);
+      }
+      loadedMinSentence = groups[0].sentence_idx;
+      const deltaHeight = els.previewStack.scrollHeight - prevHeight;
+      if (deltaHeight > 0) {
+        els.previewStack.scrollTop += deltaHeight;
+      }
+    } finally {
+      isLoadingSentenceBatch = false;
+    }
+  }
+
+  async function loadMoreSentencesDown() {
+    if (isLoadingSentenceBatch || reachedSentenceEnd || !els.previewStack) return;
+    isLoadingSentenceBatch = true;
+    try {
+      const startS = loadedMaxSentence + 1;
+      const endS = startS + 5;
+      const groups = await invoke("get_sentence_range", { start_s: startS, end_s: endS });
+      if (!Array.isArray(groups) || groups.length === 0) {
+        reachedSentenceEnd = true;
+        return;
+      }
+      for (const g of groups) {
+        els.previewStack.appendChild(createSentenceRowElement(g));
+      }
+      loadedMaxSentence = groups[groups.length - 1].sentence_idx;
+      if (loadedMaxSentence < endS) {
+        reachedSentenceEnd = true;
+      }
+    } finally {
+      isLoadingSentenceBatch = false;
+    }
+  }
+
   function updateAmbientContext(
     sectionPath,
     currentSentence,
     showSentencePreview,
     sentenceTokens = null,
     prevTokens = null,
-    nextTokens = null
+    nextTokens = null,
+    sentenceIdx = null
   ) {
     currentSectionPath = sectionPath || null;
+    if (typeof sentenceIdx === "number") {
+      currentSentenceIdx = sentenceIdx;
+    }
     if (els.sectionBreadcrumb) {
       if (sectionPath) {
         els.sectionBreadcrumb.textContent = sectionPath;
@@ -469,27 +564,27 @@ export function initApp(doc = document, win = window, options = {}) {
       };
       const hasCurTokens = Array.isArray(sentenceTokens) && sentenceTokens.length > 0;
       if (showSentencePreview && (hasCurTokens || currentSentence)) {
-        if (hasCurTokens) {
-          renderWordSpanRow(els.previewCurSentence, sentenceTokens);
-        } else if (els.previewCurSentence) {
-          els.previewCurSentence.textContent = currentSentence;
-        }
-
-        const showPrev = expandedSentenceContext && lastPreviewState.prev.length > 0;
-        const showNext = expandedSentenceContext && lastPreviewState.next.length > 0;
-        if (els.previewPrevSentence) {
-          renderWordSpanRow(els.previewPrevSentence, showPrev ? lastPreviewState.prev : []);
-          els.previewPrevSentence.classList.toggle("hidden", !showPrev);
-        }
-        if (els.previewNextSentence) {
-          renderWordSpanRow(els.previewNextSentence, showNext ? lastPreviewState.next : []);
-          els.previewNextSentence.classList.toggle("hidden", !showNext);
-        }
         els.previewStack?.classList.toggle("is-expanded", expandedSentenceContext);
         els.toggleContextEyeBtn?.setAttribute("aria-pressed", String(expandedSentenceContext));
         els.pausedSentencePreview.classList.remove("hidden");
-        if (expandedSentenceContext && typeof els.previewCurSentence?.scrollIntoView === "function") {
-          els.previewCurSentence.scrollIntoView({ block: "center", behavior: "smooth" });
+
+        if (expandedSentenceContext) {
+          void loadExpandedSentenceWindow(currentSentenceIdx);
+        } else {
+          // Restore compact single-sentence stack
+          if (els.previewStack && !els.previewStack.contains(els.previewCurSentence)) {
+            els.previewStack.innerHTML = "";
+            if (els.previewPrevSentence) els.previewStack.appendChild(els.previewPrevSentence);
+            if (els.previewCurSentence) els.previewStack.appendChild(els.previewCurSentence);
+            if (els.previewNextSentence) els.previewStack.appendChild(els.previewNextSentence);
+          }
+          if (hasCurTokens) {
+            renderWordSpanRow(els.previewCurSentence, sentenceTokens);
+          } else if (els.previewCurSentence) {
+            els.previewCurSentence.textContent = currentSentence;
+          }
+          els.previewPrevSentence?.classList.add("hidden");
+          els.previewNextSentence?.classList.add("hidden");
         }
       } else {
         els.pausedSentencePreview.classList.add("hidden");
@@ -717,7 +812,8 @@ export function initApp(doc = document, win = window, options = {}) {
       currentStateKind === "paused",
       snap.current_sentence_tokens,
       snap.prev_sentence_tokens,
-      snap.next_sentence_tokens
+      snap.next_sentence_tokens,
+      snap.current_sentence_idx
     );
     renderOutlineTray();
     if (Array.isArray(snap.speed_samples)) {
@@ -1007,7 +1103,8 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.state?.kind === "paused",
       snap.current_sentence_tokens,
       snap.prev_sentence_tokens,
-      snap.next_sentence_tokens
+      snap.next_sentence_tokens,
+      snap.current_sentence_idx
     );
     if (snap.state?.kind === "paused") {
       const isCard =
@@ -1047,7 +1144,8 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.state?.kind === "paused",
       snap.current_sentence_tokens,
       snap.prev_sentence_tokens,
-      snap.next_sentence_tokens
+      snap.next_sentence_tokens,
+      snap.current_sentence_idx
     );
     if (snap.state?.kind === "paused") {
       const isCard =
@@ -1333,7 +1431,7 @@ export function initApp(doc = document, win = window, options = {}) {
     renderOutlineTray();
   });
 
-  // Auto-fading scrollbar indicator on the expanded sentence preview stack
+  // Auto-fading scrollbar + infinite bidirectional sentence loading when expanded
   let previewScrollTimer = null;
   els.previewStack?.addEventListener("scroll", () => {
     els.previewStack.classList.add("is-scrolling");
@@ -1342,7 +1440,72 @@ export function initApp(doc = document, win = window, options = {}) {
       els.previewStack?.classList.remove("is-scrolling");
       previewScrollTimer = null;
     }, 900);
+
+    if (expandedSentenceContext) {
+      if (els.previewStack.scrollTop < 36) {
+        void loadMoreSentencesUp();
+      }
+      const distBottom =
+        els.previewStack.scrollHeight -
+        els.previewStack.scrollTop -
+        els.previewStack.clientHeight;
+      if (distBottom < 36) {
+        void loadMoreSentencesDown();
+      }
+    }
   }, { passive: true });
+
+  // Clean up tooltips on phone/iPad orientation changes or resize
+  win.addEventListener("resize", hideTouchTooltip, { passive: true });
+  win.addEventListener("orientationchange", hideTouchTooltip, { passive: true });
+
+  // Hardware Back button support (Android/mobile):
+  // closes open modals -> returns from Reader to Settings -> requires double-back to exit from menu
+  let lastBackMenuPress = 0;
+  let exitToastTimer = null;
+  try {
+    win.history?.replaceState?.({ view: "settings" }, "");
+    win.history?.pushState?.({ view: "guard" }, "");
+  } catch {
+    // Ignore history API restrictions in non-HTTP environments
+  }
+  win.addEventListener("popstate", () => {
+    if (els.layoutModal && !els.layoutModal.classList.contains("hidden")) {
+      els.layoutModal.classList.add("hidden");
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
+    if (els.shortcutsModal && !els.shortcutsModal.classList.contains("hidden")) {
+      els.shortcutsModal.classList.add("hidden");
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
+    if (els.tocModal && !els.tocModal.classList.contains("hidden")) {
+      closeTocModal();
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
+    if (els.readerScreen.classList.contains("active")) {
+      void handleStop();
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
+    // On Settings menu: require double-back within 2 seconds to exit
+    const now = Date.now();
+    if (now - lastBackMenuPress < 2000) {
+      return; // Allow OS/WebView to exit naturally
+    }
+    lastBackMenuPress = now;
+    try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+    if (els.exitToast) {
+      els.exitToast.classList.remove("hidden");
+      if (exitToastTimer !== null) win.clearTimeout(exitToastTimer);
+      exitToastTimer = win.setTimeout(() => {
+        els.exitToast?.classList.add("hidden");
+        exitToastTimer = null;
+      }, 2000);
+    }
+  });
 
   // Long-press touch tooltips (acts like hover on PC for any button with a title attribute)
   let tooltipPressTimer = null;

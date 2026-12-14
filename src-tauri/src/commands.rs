@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
 use rsvp_core::service::{AppService, LoadedHistoryText};
-use rsvp_core::session::{SessionSnapshot, WordFrame};
+use rsvp_core::session::{SentenceGroup, SessionSnapshot, WordFrame};
 use rsvp_core::storage::{AppConfig, BookmarkEntry, UserPreferences};
 use tauri::State;
 
@@ -118,6 +118,15 @@ pub fn jump_to_index(state: State<'_, AppState>, index: usize) -> Result<Session
 #[tauri::command]
 pub fn get_snapshot(state: State<'_, AppState>) -> Result<SessionSnapshot, String> {
     Ok(lock_service(&state)?.get_snapshot())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn get_sentence_range(
+    state: State<'_, AppState>,
+    start_s: usize,
+    end_s: usize,
+) -> Result<Vec<SentenceGroup>, String> {
+    Ok(lock_service(&state)?.get_sentence_range(start_s, end_s))
 }
 
 #[tauri::command]

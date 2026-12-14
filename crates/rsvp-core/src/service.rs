@@ -6,7 +6,7 @@ use crate::ingest::{parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
 use crate::remote::{fetch_source, RemoteResult};
 use crate::scientific::ScientificConfig;
-use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
+use crate::session::{ReaderSession, SentenceGroup, SessionSnapshot, WordFrame};
 use crate::storage::{AppConfig, BookmarkEntry, HistoryEntry, Storage, UserPreferences};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +165,10 @@ impl AppService {
 
     pub fn get_snapshot(&self) -> SessionSnapshot {
         self.session.snapshot()
+    }
+
+    pub fn get_sentence_range(&self, start_s: usize, end_s: usize) -> Vec<SentenceGroup> {
+        self.session.get_sentence_range(start_s, end_s)
     }
 
     pub fn ingest_file(&self, filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {

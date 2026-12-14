@@ -449,14 +449,18 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "1");
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "2");
 
-    // Outline tray starts crossed out (hidden); clicking uncrosses & unhides it; clicking chart crosses & hides it
+    // Outline & chart start crossed out (hidden); clicking uncrosses & unhides them
     assert.ok(doc.getElementById("outline-card").classList.contains("panel-hidden"));
+    assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     const outlineRow = doc.querySelector('#layout-order-list [data-panel-id="outline"]');
     assert.ok(outlineRow.classList.contains("is-crossed"));
     outlineRow.click();
     assert.ok(!doc.getElementById("outline-card").classList.contains("panel-hidden"));
 
     const chartRow = doc.querySelector('#layout-order-list [data-panel-id="chart"]');
+    assert.ok(chartRow.classList.contains("is-crossed"));
+    chartRow.click();
+    assert.ok(!doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     chartRow.click();
     assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     doc.getElementById("layout-close-btn").click();

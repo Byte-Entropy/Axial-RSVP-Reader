@@ -79,6 +79,11 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             Ok(serde_json::to_value(service.jump_to_index(index)).unwrap())
         }
         "get_snapshot" => Ok(serde_json::to_value(service.get_snapshot()).unwrap()),
+        "get_sentence_range" => {
+            let start_s = req.args["start_s"].as_u64().unwrap_or(0) as usize;
+            let end_s = req.args["end_s"].as_u64().unwrap_or(0) as usize;
+            Ok(serde_json::to_value(service.get_sentence_range(start_s, end_s)).unwrap())
+        }
         "ingest_file" => {
             let filename = req.args["filename"]
                 .as_str()
