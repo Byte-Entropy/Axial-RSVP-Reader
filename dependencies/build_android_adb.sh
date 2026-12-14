@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Build UltraSpeedReader Android ARM64 debug APK locally and install via ADB if connected.
+# Prerequisites on Arch Linux:
+#   yay -S rustup jdk17-openjdk cargo-binstall android-tools
+#   rustup default stable && rustup target add aarch64-linux-android
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+
+# 1. Prefer JDK 17 for Gradle / Tauri Android compatibility
+if [ -z "${JAVA_HOME:-}" ]; then
+  if [ -d "/usr/lib/jvm/java-17-openjdk" ]; then
+    export JAVA_HOME="/usr/lib/jvm/java-17-openjdk"
+  elif [ -d "/usr/lib/jvm/default" ]; then
+    export JAVA_HOME="/usr/lib/jvm/default"
+  fi
+fi
+export PATH="${JAVA_HOME:+$JAVA_HOME/bin:}$HOME/.cargo/bin:$PATH"
+
+# 2. Check Rustup + Android target
+if ! command -v rustup >/dev/null 2>&1; then
+  echo "Error: rustup is required to cross-compile for Android." >&2
+  echo "Install on Arch: yay -S rustup jdk17-openjdk cargo-binstall android-tools" >&2
+  exit 1
+fi
+
+if ! rustup target list --installed | grep -q "^aarch64-linux-android$"; then
+  echo "==> Adding Rust target aarch64-linux-android..."
+  rustup target add aarch64-linux-android
+fi
+
+# 3. Ensure cargo-tauri v2 is installed (prefer fast cargo-binstall)
+if ! command -v cargo-tauri >/dev/null 2>&1; then
+  if command -v cargo-binstall >/dev/null 2>&1; then
+    echo "==> Installing tauri-cli v2 via cargo-binstall..."
+    cargo binstall tauri-cli --version "^2" --no-confirm
+  else
+    echo "==> Installing tauri-cli v2 via cargo install..."
+    cargo install tauri-cli --version "^2" --locked
+  fi
+fi
+
+# 4. Set up user-space Android SDK + NDK if ANDROID_HOME is missing
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/.local/share/android-sdk}"
+CMDLINE_BIN="$ANDROID_HOME/cmdline-tools/latest/bin"
+
+if [ ! -x "$CMDLINE_BIN/sdkmanager" ]; then
+  echo "==> Downloading Android command-line tools into $ANDROID_HOME..."
+  mkdir -p "$ANDROID_HOME/cmdline-tools"
+  TMP_ZIP="$(mktemp --suffix=.zip)"
+  curl -fL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
+  TMP_DIR="$(mktemp -d)"
+  unzip -q "$TMP_ZIP" -d "$TMP_DIR"
+  rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+  mv "$TMP_DIR/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+  rm -rf "$TMP_ZIP" "$TMP_DIR"
+fi
+
+export PATH="$CMDLINE_BIN:$ANDROID_HOME/platform-tools:$PATH"
+NDK_VER="26.3.11579264"
+export NDK_HOME="${NDK_HOME:-$ANDROID_HOME/ndk/$NDK_VER}"
+
+if [ ! -d "$NDK_HOME" ] || [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
+  echo "==> Installing Android SDK platform 34, build-tools 34.0.0, and NDK $NDK_VER..."
+  yes | sdkmanager --licenses >/dev/null 2>&1 || true
+  sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;$NDK_VER"
+fi
+
+# 5. Build ARM64 debug APK
+cd "$REPO_ROOT/src-tauri"
+if [ ! -d "gen/android" ]; then
+  echo "==> Initializing Tauri Android project..."
+  cargo tauri android init --ci
+fi
+
+echo "==> Building Android ARM64 debug APK..."
+cargo tauri android build --apk --debug --target aarch64
+
+APK_PATH="$(find "$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -n 1)"
+if [ -z "$APK_PATH" ]; then
+  echo "Error: APK build finished but no .apk file was found." >&2
+  exit 1
+fi
+
+echo "==> APK ready: $APK_PATH"
+
+# 6. Install via ADB if a device is attached
+if command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device" {found=1} END{exit !found}'; then
+  echo "==> Installing APK to connected Android device via adb..."
+  adb install -r "$APK_PATH"
+  echo "==> Installed! Launch UltraSpeedReader on your device."
+else
+  echo "==> No authorized ADB device connected. Connect your phone with USB debugging enabled and run:"
+  echo "    adb install -r \"$APK_PATH\""
+fi
