@@ -115,6 +115,7 @@ pub struct ReaderSession {
     orp_enabled: bool,
     countdown_seconds: u8,
     resume_countdown_enabled: bool,
+    show_media_cards: bool,
     ramp_from_wpm: u32,
     ramp_step: usize,
     ramp_total_steps: usize,
@@ -145,6 +146,7 @@ impl ReaderSession {
             orp_enabled: false,
             countdown_seconds: COUNTDOWN_SECONDS,
             resume_countdown_enabled: false,
+            show_media_cards: true,
             ramp_from_wpm: DEFAULT_WPM,
             ramp_step: 0,
             ramp_total_steps: 0,
@@ -180,12 +182,16 @@ impl ReaderSession {
                         | TokenKind::CitationBadge
                         | TokenKind::MathCard
                         | TokenKind::TableCard
+                        | TokenKind::MediaCard
                 )
             {
                 i += 1;
                 continue;
             }
-            if matches!(t.kind, TokenKind::MathCard | TokenKind::TableCard) {
+            if matches!(
+                t.kind,
+                TokenKind::MathCard | TokenKind::TableCard | TokenKind::MediaCard
+            ) {
                 spans.push(SentenceWordSpan {
                     index: i,
                     text: t.text.clone(),
@@ -278,6 +284,10 @@ impl ReaderSession {
         self.resume_countdown_enabled = enabled;
     }
 
+    pub fn set_show_media_cards(&mut self, enabled: bool) {
+        self.show_media_cards = enabled;
+    }
+
     pub fn raw_text(&self) -> &str {
         &self.raw_text
     }
@@ -296,7 +306,10 @@ impl ReaderSession {
 
     pub fn start(&mut self, text: &str, wpm: u32, start_index: usize) -> Result<SessionSnapshot, String> {
         let raw_tokens = tokenize(text);
-        let tokens = apply_scientific_transforms(raw_tokens, &self.scientific);
+        let mut tokens = apply_scientific_transforms(raw_tokens, &self.scientific);
+        if !self.show_media_cards {
+            tokens.retain(|t| t.kind != TokenKind::MediaCard);
+        }
         if tokens.is_empty() {
             return Err("Text cannot be empty".to_string());
         }
@@ -418,10 +431,13 @@ impl ReaderSession {
         self.elapsed_ms += delay_ms;
         self.index += 1;
 
-        // Auto-pause on MathCard, TableCard, or SectionCheckpoint so the user can inspect at their own pace
+        // Auto-pause on MathCard, TableCard, MediaCard, or SectionCheckpoint so the user can inspect at their own pace
         if matches!(
             token.kind,
-            TokenKind::MathCard | TokenKind::TableCard | TokenKind::SectionCheckpoint
+            TokenKind::MathCard
+                | TokenKind::TableCard
+                | TokenKind::MediaCard
+                | TokenKind::SectionCheckpoint
         ) {
             self.state = ReaderState::Paused;
         }

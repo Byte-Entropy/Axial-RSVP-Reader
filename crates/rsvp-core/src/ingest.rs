@@ -340,6 +340,10 @@ fn clean_latex_inline(line: &str) -> String {
 /// Extracts main article prose from HTML using Readability-style layout de-noising:
 /// prefers `<article>` / `<main>` when present and strips nav, header, footer, aside, script, style.
 pub fn parse_html(raw: &str) -> ParsedDocument {
+    parse_html_with_base(raw, None)
+}
+
+pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument {
     let title = extract_tag_inner_ci(raw, "title").map(|t| decode_html_entities(t.trim()));
 
     // Prefer <article> or <main> if present and substantial
@@ -381,6 +385,21 @@ pub fn parse_html(raw: &str) -> ParsedDocument {
                         "p" | "div" | "section" | "li" | "blockquote" => text.push_str("\n\n"),
                         "br" => text.push('\n'),
                         "tr" => text.push_str("\n| "),
+                        "img" => {
+                            if let Some(marker) = extract_img_media_marker(tag_raw, base_url) {
+                                text.push_str(&format!("\n\n{marker}\n\n"));
+                            }
+                        }
+                        "video" | "source" => {
+                            if let Some(marker) = extract_video_media_marker(tag_raw, base_url) {
+                                text.push_str(&format!("\n\n{marker}\n\n"));
+                            }
+                        }
+                        "iframe" => {
+                            if let Some(marker) = extract_iframe_media_marker(tag_raw, base_url) {
+                                text.push_str(&format!("\n\n{marker}\n\n"));
+                            }
+                        }
                         _ => {}
                     }
                 } else {
@@ -568,6 +587,105 @@ fn extract_html_attr(tag: &str, attr_name: &str) -> Option<String> {
         return Some(after[..end].to_string());
     }
     None
+}
+
+fn resolve_media_url(raw_src: &str, base_url: Option<&str>) -> Option<String> {
+    let src = decode_html_entities(raw_src.trim());
+    if src.is_empty() || src.starts_with("data:") || src.starts_with("javascript:") {
+        return None;
+    }
+    if src.starts_with("https://") || src.starts_with("http://") {
+        return Some(src);
+    }
+    if src.starts_with("//") {
+        return Some(format!("https:{src}"));
+    }
+    if let Some(base) = base_url {
+        if let Some(scheme_end) = base.find("://") {
+            let after_scheme = &base[scheme_end + 3..];
+            let host_end = after_scheme.find('/').unwrap_or(after_scheme.len());
+            let origin = &base[..scheme_end + 3 + host_end];
+            if src.starts_with('/') {
+                return Some(format!("{origin}{src}"));
+            }
+            let dir = base.rsplit_once('/').map(|(d, _)| d).unwrap_or(origin);
+            return Some(format!("{dir}/{src}"));
+        }
+    }
+    None
+}
+
+fn sanitize_media_caption(s: &str) -> String {
+    decode_html_entities(s)
+        .replace(['\n', '\r', '|'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn extract_img_media_marker(tag_raw: &str, base_url: Option<&str>) -> Option<String> {
+    let raw_src = extract_html_attr(tag_raw, "src")
+        .or_else(|| extract_html_attr(tag_raw, "data-src"))?;
+    let url = resolve_media_url(&raw_src, base_url)?;
+    let lower_url = url.to_ascii_lowercase();
+    // Skip tiny UI icons, math fallback SVGs, and tracking pixels
+    if lower_url.contains("spacer.")
+        || lower_url.contains("pixel.")
+        || lower_url.contains("wikimedia.org/api/rest_v1/media/math")
+        || lower_url.ends_with(".svg")
+    {
+        return None;
+    }
+    for dim_attr in ["width", "height"] {
+        if let Some(val) = extract_html_attr(tag_raw, dim_attr) {
+            if let Ok(px) = val.trim().trim_end_matches("px").parse::<u32>() {
+                if px > 0 && px < 48 {
+                    return None;
+                }
+            }
+        }
+    }
+    let alt = extract_html_attr(tag_raw, "alt")
+        .map(|a| sanitize_media_caption(&a))
+        .unwrap_or_default();
+    Some(format!("[[MEDIA:image|{url}|{alt}]]"))
+}
+
+fn extract_video_media_marker(tag_raw: &str, base_url: Option<&str>) -> Option<String> {
+    let raw_src = extract_html_attr(tag_raw, "src")?;
+    let url = resolve_media_url(&raw_src, base_url)?;
+    let lower = url.to_ascii_lowercase();
+    if !(lower.contains(".mp4")
+        || lower.contains(".webm")
+        || lower.contains(".ogv")
+        || lower.contains(".ogg")
+        || lower.contains("video"))
+    {
+        return None;
+    }
+    let title = extract_html_attr(tag_raw, "title")
+        .map(|t| sanitize_media_caption(&t))
+        .unwrap_or_default();
+    Some(format!("[[MEDIA:video|{url}|{title}]]"))
+}
+
+fn extract_iframe_media_marker(tag_raw: &str, base_url: Option<&str>) -> Option<String> {
+    let raw_src = extract_html_attr(tag_raw, "src")?;
+    let url = resolve_media_url(&raw_src, base_url)?;
+    let lower = url.to_ascii_lowercase();
+    let kind = if lower.contains("youtube.com")
+        || lower.contains("youtu.be")
+        || lower.contains("vimeo.com")
+        || lower.contains("dailymotion.com")
+    {
+        "video"
+    } else {
+        "embed"
+    };
+    let title = extract_html_attr(tag_raw, "title")
+        .map(|t| sanitize_media_caption(&t))
+        .unwrap_or_default();
+    Some(format!("[[MEDIA:{kind}|{url}|{title}]]"))
 }
 
 fn strip_wiki_html_noise(html: &str) -> String {

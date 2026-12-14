@@ -43,6 +43,7 @@ impl AppService {
         });
         session.set_countdown_seconds(cfg.preferences.countdown_seconds);
         session.set_resume_countdown(cfg.preferences.resume_countdown_enabled);
+        session.set_show_media_cards(cfg.preferences.show_media_cards);
         Self { storage, session }
     }
 
@@ -70,6 +71,8 @@ impl AppService {
         self.session.set_countdown_seconds(cfg.preferences.countdown_seconds);
         self.session
             .set_resume_countdown(cfg.preferences.resume_countdown_enabled);
+        self.session
+            .set_show_media_cards(cfg.preferences.show_media_cards);
         Ok(cfg)
     }
 

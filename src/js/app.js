@@ -12,6 +12,10 @@ export function initApp(doc = document, win = window, options = {}) {
   const els = {
     shortcutsBtn: doc.getElementById("shortcuts-btn"),
     editLayoutBtn: doc.getElementById("edit-layout-btn"),
+    optionsModalBtn: doc.getElementById("options-modal-btn"),
+    setupOptionsBtn: doc.getElementById("setup-options-btn"),
+    optionsModal: doc.getElementById("options-modal"),
+    optionsCloseBtn: doc.getElementById("options-close-btn"),
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     settingsScreen: doc.getElementById("settings-screen"),
     readerScreen: doc.getElementById("reader-screen"),
@@ -43,6 +47,7 @@ export function initApp(doc = document, win = window, options = {}) {
     countdownSelect: doc.getElementById("countdown-select"),
     toggleResumeCountdown: doc.getElementById("toggle-resume-countdown"),
     toggleTheatreMode: doc.getElementById("toggle-theatre-mode"),
+    toggleMediaCards: doc.getElementById("toggle-media-cards"),
     layoutOrderList: doc.getElementById("layout-order-list"),
     resetLayoutBtn: doc.getElementById("reset-layout-btn"),
     historyList: doc.getElementById("history-list"),
@@ -64,6 +69,7 @@ export function initApp(doc = document, win = window, options = {}) {
     wordRight: doc.getElementById("word-right"),
     quarantineCard: doc.getElementById("quarantine-card"),
     quarantineTitle: doc.getElementById("quarantine-title"),
+    quarantineMedia: doc.getElementById("quarantine-media"),
     quarantineBody: doc.getElementById("quarantine-body"),
     summaryCard: doc.getElementById("summary-card"),
     statWords: doc.getElementById("stat-words"),
@@ -714,11 +720,11 @@ export function initApp(doc = document, win = window, options = {}) {
     els.wordFocal.textContent = focal;
     els.wordRight.textContent = right;
 
-    // Auto-fit font size on narrow viewports or very long words so text never clips the stage
+    // Auto-fit font size around true 50% center on narrow viewports or long words so text never clips
     const stageWidth = els.wordDisplay.parentElement?.clientWidth || 0;
     if (stageWidth > 0 && !isCitationBadge) {
       const usableW = Math.max(120, stageWidth - 36);
-      const ratio = (win.innerWidth || stageWidth) <= 640 ? 0.38 : 0.5;
+      const ratio = 0.5;
       const charFactor = 0.64;
       const totalChars = Math.max(1, left.length + focal.length + right.length);
       let maxFitPx = usableW / (totalChars * charFactor);
@@ -727,19 +733,88 @@ export function initApp(doc = document, win = window, options = {}) {
         const maxRightPx = (usableW * (1 - ratio)) / (Math.max(1, right.length + 0.6) * charFactor);
         maxFitPx = Math.min(maxFitPx, maxLeftPx, maxRightPx);
       }
-      const clampedPx = Math.max(16, Math.floor(maxFitPx));
+      const clampedPx = Math.max(15, Math.floor(maxFitPx));
       els.wordDisplay.style.fontSize = `min(var(--reader-font-size, clamp(2.1rem, 6vw, 3.8rem)), ${clampedPx}px)`;
     } else {
       els.wordDisplay.style.fontSize = "";
     }
   }
 
-  function showQuarantineCard(title, body) {
+  function showQuarantineCard(title, body, kind = "") {
     if (!els.quarantineCard) return;
     if (els.summaryCard) els.summaryCard.classList.add("hidden");
     els.wordDisplay.classList.add("hidden");
     els.quarantineTitle.textContent = title || "Paused";
-    els.quarantineBody.textContent = body || "";
+
+    if (kind === "media_card" && els.quarantineMedia) {
+      els.quarantineBody.classList.add("hidden");
+      els.quarantineMedia.classList.remove("hidden");
+      els.quarantineMedia.innerHTML = "";
+
+      const lines = String(body || "").split("\n");
+      const url = (lines[0] || "").trim();
+      const caption = lines.slice(1).join(" ").trim();
+      const lowerUrl = url.toLowerCase();
+
+      if (title === "Image" && url) {
+        const img = doc.createElement("img");
+        img.className = "quarantine-media-img";
+        img.src = url;
+        img.alt = caption || "Article image";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        els.quarantineMedia.appendChild(img);
+      } else if (title === "Video" && url) {
+        const isDirectVideo = /\.(mp4|webm|ogg|ogv)(\?|$)/i.test(lowerUrl);
+        if (isDirectVideo) {
+          const video = doc.createElement("video");
+          video.className = "quarantine-media-video";
+          video.src = url;
+          video.controls = true;
+          video.playsInline = true;
+          els.quarantineMedia.appendChild(video);
+        } else {
+          const iframe = doc.createElement("iframe");
+          iframe.className = "quarantine-media-iframe";
+          iframe.src = url;
+          iframe.loading = "lazy";
+          iframe.referrerPolicy = "no-referrer";
+          iframe.allowFullscreen = true;
+          iframe.title = caption || "Embedded video";
+          els.quarantineMedia.appendChild(iframe);
+        }
+      }
+
+      if (caption) {
+        const cap = doc.createElement("p");
+        cap.className = "quarantine-media-caption";
+        cap.textContent = caption;
+        els.quarantineMedia.appendChild(cap);
+      }
+
+      if (url) {
+        const link = doc.createElement("a");
+        link.className = "quarantine-media-link";
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent =
+          title === "Image"
+            ? "Open original image ↗"
+            : title === "Video"
+              ? "Open video link ↗"
+              : `Open embed (${url}) ↗`;
+        els.quarantineMedia.appendChild(link);
+      }
+    } else {
+      if (els.quarantineMedia) {
+        els.quarantineMedia.classList.add("hidden");
+        els.quarantineMedia.innerHTML = "";
+      }
+      els.quarantineBody.classList.remove("hidden");
+      els.quarantineBody.textContent = body || "";
+    }
+
     els.quarantineCard.classList.remove("hidden");
   }
 
@@ -966,6 +1041,7 @@ export function initApp(doc = document, win = window, options = {}) {
       countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
       resume_countdown_enabled: Boolean(els.toggleResumeCountdown?.checked ?? false),
       theatre_mode_enabled: Boolean(els.toggleTheatreMode?.checked ?? true),
+      show_media_cards: Boolean(els.toggleMediaCards?.checked ?? true),
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
       reader_panel_order: readerPanelOrder,
@@ -1008,6 +1084,9 @@ export function initApp(doc = document, win = window, options = {}) {
     }
     if (els.toggleTheatreMode) {
       els.toggleTheatreMode.checked = Boolean(prefs.theatre_mode_enabled ?? true);
+    }
+    if (els.toggleMediaCards) {
+      els.toggleMediaCards.checked = Boolean(prefs.show_media_cards ?? true);
     }
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
@@ -1093,12 +1172,13 @@ export function initApp(doc = document, win = window, options = {}) {
     const isCard =
       frame.kind === "math_card" ||
       frame.kind === "table_card" ||
+      frame.kind === "media_card" ||
       frame.kind === "section_checkpoint";
 
     if (isCard && currentStateKind === "paused") {
       timerGuard.cancel();
       els.pauseBtn.textContent = "Resume";
-      showQuarantineCard(frame.card_title, frame.card_body);
+      showQuarantineCard(frame.card_title, frame.card_body, frame.kind);
       return;
     }
 
@@ -1127,7 +1207,7 @@ export function initApp(doc = document, win = window, options = {}) {
   function focusReaderStageSmooth() {
     const stage = els.readerScreen?.querySelector(".reader-stage");
     if (!stage) return;
-    stage.classList.remove("is-refocusing");
+    stage.classList.remove("is-refocusing", "is-pause-settling");
     void stage.offsetWidth;
     stage.classList.add("is-refocusing");
     try {
@@ -1135,7 +1215,16 @@ export function initApp(doc = document, win = window, options = {}) {
     } catch {
       // Ignore in non-scrolling DOM test harnesses
     }
-    win.setTimeout(() => stage.classList.remove("is-refocusing"), 420);
+    win.setTimeout(() => stage.classList.remove("is-refocusing"), 740);
+  }
+
+  function animatePauseSettle() {
+    const stage = els.readerScreen?.querySelector(".reader-stage");
+    if (!stage) return;
+    stage.classList.remove("is-refocusing", "is-pause-settling");
+    void stage.offsetWidth;
+    stage.classList.add("is-pause-settling");
+    win.setTimeout(() => stage.classList.remove("is-pause-settling"), 680);
   }
 
   async function handleStart(forceStartIndex = null) {
@@ -1176,6 +1265,7 @@ export function initApp(doc = document, win = window, options = {}) {
       const snap = await invoke("pause_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
+      animatePauseSettle();
       // Keep the reading stage anchored at the exact same vertical spot on screen when pausing
       if (prevTop !== null && viewport?.getBoundingClientRect) {
         const nextTop = viewport.getBoundingClientRect().top;
@@ -1240,9 +1330,10 @@ export function initApp(doc = document, win = window, options = {}) {
       const isCard =
         snap.current_kind === "math_card" ||
         snap.current_kind === "table_card" ||
+        snap.current_kind === "media_card" ||
         snap.current_kind === "section_checkpoint";
       if (isCard) {
-        showQuarantineCard(snap.current_card_title, snap.current_card_body);
+        showQuarantineCard(snap.current_card_title, snap.current_card_body, snap.current_kind);
       } else if (snap.current_word) {
         const left = snap.current_left ?? "";
         const focal = snap.current_focal || snap.current_word;
@@ -1281,9 +1372,10 @@ export function initApp(doc = document, win = window, options = {}) {
       const isCard =
         snap.current_kind === "math_card" ||
         snap.current_kind === "table_card" ||
+        snap.current_kind === "media_card" ||
         snap.current_kind === "section_checkpoint";
       if (isCard) {
-        showQuarantineCard(snap.current_card_title, snap.current_card_body);
+        showQuarantineCard(snap.current_card_title, snap.current_card_body, snap.current_kind);
       } else if (snap.current_word) {
         const left = snap.current_left ?? "";
         const focal = snap.current_focal || snap.current_word;
@@ -1659,6 +1751,7 @@ export function initApp(doc = document, win = window, options = {}) {
       doc.body.classList.remove("theatre-active");
     }
   });
+  els.toggleMediaCards?.addEventListener("change", () => void persistPreferences());
   els.outlineExpandBtn?.addEventListener("click", () => {
     outlineTrayExpanded = !outlineTrayExpanded;
     renderOutlineTray();
@@ -1703,6 +1796,11 @@ export function initApp(doc = document, win = window, options = {}) {
     // Ignore history API restrictions in non-HTTP environments
   }
   win.addEventListener("popstate", () => {
+    if (els.optionsModal && !els.optionsModal.classList.contains("hidden")) {
+      els.optionsModal.classList.add("hidden");
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
     if (els.layoutModal && !els.layoutModal.classList.contains("hidden")) {
       els.layoutModal.classList.add("hidden");
       try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
@@ -1797,6 +1895,18 @@ export function initApp(doc = document, win = window, options = {}) {
     void persistPreferences();
   });
 
+  const openOptionsModal = () => {
+    els.optionsModal?.classList.remove("hidden");
+  };
+  els.optionsModalBtn?.addEventListener("click", openOptionsModal);
+  els.setupOptionsBtn?.addEventListener("click", openOptionsModal);
+  els.optionsCloseBtn?.addEventListener("click", () => {
+    els.optionsModal?.classList.add("hidden");
+  });
+  els.optionsModal?.addEventListener("click", (event) => {
+    if (event.target === els.optionsModal) els.optionsModal.classList.add("hidden");
+  });
+
   els.editLayoutBtn?.addEventListener("click", () => {
     renderLayoutOrderList();
     els.layoutModal?.classList.remove("hidden");
@@ -1826,7 +1936,9 @@ export function initApp(doc = document, win = window, options = {}) {
       void handlePauseToggle();
     } else if (event.code === "Escape") {
       event.preventDefault();
-      if (els.layoutModal && !els.layoutModal.classList.contains("hidden")) {
+      if (els.optionsModal && !els.optionsModal.classList.contains("hidden")) {
+        els.optionsModal.classList.add("hidden");
+      } else if (els.layoutModal && !els.layoutModal.classList.contains("hidden")) {
         els.layoutModal.classList.add("hidden");
       } else if (els.shortcutsModal && !els.shortcutsModal.classList.contains("hidden")) {
         els.shortcutsModal.classList.add("hidden");

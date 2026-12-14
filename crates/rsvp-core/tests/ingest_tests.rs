@@ -187,6 +187,39 @@ fn html_parser_extracts_wikipedia_mathml_without_leaking_data_mw_attributes() {
 }
 
 #[test]
+fn html_parser_extracts_images_videos_and_embeds_and_session_respects_media_toggle() {
+    use rsvp_core::ingest::parse_html_with_base;
+    use rsvp_core::session::ReaderSession;
+    use rsvp_core::tokenizer::TokenKind;
+
+    let html = r##"<html><body><main>
+      <p>Intro paragraph.</p>
+      <img src="//upload.wikimedia.org/wikipedia/commons/glacier.jpg" alt="Alpine glacier" width="400" height="300" />
+      <img src="/tiny-icon.png" width="16" height="16" alt="icon" />
+      <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Demo video"></iframe>
+      <p>Outro paragraph.</p>
+    </main></body></html>"##;
+
+    let doc = parse_html_with_base(html, Some("https://en.wikipedia.org/wiki/Glacier"));
+    assert!(doc.text.contains("[[MEDIA:image|https://upload.wikimedia.org/wikipedia/commons/glacier.jpg|Alpine glacier]]"));
+    assert!(!doc.text.contains("tiny-icon.png"), "tiny icons should be skipped");
+    assert!(doc.text.contains("[[MEDIA:video|https://www.youtube.com/embed/dQw4w9WgXcQ|Demo video]]"));
+
+    let mut session = ReaderSession::new();
+    session.set_countdown_seconds(0);
+    session.set_show_media_cards(true);
+    let snap_on = session.start(&doc.text, 300, 0).unwrap();
+
+    session.set_show_media_cards(false);
+    let snap_off = session.start(&doc.text, 300, 0).unwrap();
+    assert!(snap_on.total > snap_off.total, "media cards should be excluded when toggled off");
+
+    let tokens = rsvp_core::tokenizer::tokenize(&doc.text);
+    let media_count = tokens.iter().filter(|t| t.kind == TokenKind::MediaCard).count();
+    assert_eq!(media_count, 2);
+}
+
+#[test]
 fn parses_rtf_stripping_control_words() {
     let rtf = br"{\rtf1\ansi{\fonttbl\f0 Arial;}Hello \b bold\b0  world.\par Second paragraph.}";
     let doc = parse_file("memo.rtf", rtf).unwrap();

@@ -3,7 +3,7 @@ use quick_xml::Reader;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::ingest::{decode_html_entities, parse_html, ParsedDocument};
+use crate::ingest::{decode_html_entities, parse_html, parse_html_with_base, ParsedDocument};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -275,7 +275,7 @@ pub fn fetch_source(input: &str) -> Result<RemoteResult, String> {
                 format!("https://ar5iv.labs.arxiv.org/html/{id}"),
             ] {
                 if let Ok(html) = http_get_text(&html_url) {
-                    let mut doc = parse_html(&html);
+                    let mut doc = parse_html_with_base(&html, Some(&html_url));
                     if doc.text.split_whitespace().count() >= 50 {
                         doc.format = "arxiv".to_string();
                         return Ok(RemoteResult::Document { doc });
@@ -311,7 +311,7 @@ pub fn fetch_source(input: &str) -> Result<RemoteResult, String> {
             if let Some((title, items)) = parse_feed_xml(&body) {
                 return Ok(RemoteResult::Feed { title, items });
             }
-            let mut doc = parse_html(&body);
+            let mut doc = parse_html_with_base(&body, Some(&url));
             doc.format = "url".to_string();
             if doc.text.trim().is_empty() {
                 return Err("No readable article text found at that URL".to_string());

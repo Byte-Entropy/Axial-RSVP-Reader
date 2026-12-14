@@ -23,6 +23,7 @@ pub enum TokenKind {
     CitationBadge,
     MathCard,
     TableCard,
+    MediaCard,
     SectionCheckpoint,
 }
 
@@ -76,6 +77,55 @@ fn parse_markdown_heading(line: &str) -> Option<(usize, String)> {
         return None;
     }
     Some((level, rest.to_string()))
+}
+
+fn parse_media_marker_line(trimmed: &str) -> Option<(String, String)> {
+    if let Some(inner) = trimmed
+        .strip_prefix("[[MEDIA:")
+        .and_then(|s| s.strip_suffix("]]"))
+    {
+        let mut parts = inner.splitn(3, '|');
+        let kind_raw = parts.next()?.trim().to_ascii_lowercase();
+        let url = parts.next()?.trim();
+        let caption = parts.next().unwrap_or("").trim();
+        if url.is_empty() {
+            return None;
+        }
+        let title = match kind_raw.as_str() {
+            "video" => "Video",
+            "embed" => "Embed",
+            _ => "Image",
+        };
+        let body = if caption.is_empty() {
+            url.to_string()
+        } else {
+            format!("{url}\n{caption}")
+        };
+        return Some((title.to_string(), body));
+    }
+
+    // Standalone Markdown image: ![alt](https://...)
+    if let Some(rest) = trimmed.strip_prefix("![") {
+        if let Some(close_alt) = rest.find("](") {
+            let alt = rest[..close_alt].trim();
+            let after = &rest[close_alt + 2..];
+            if let Some(close_url) = after.find(')') {
+                let url = after[..close_url].trim();
+                if (url.starts_with("https://") || url.starts_with("http://"))
+                    && after[close_url + 1..].trim().is_empty()
+                {
+                    let body = if alt.is_empty() {
+                        url.to_string()
+                    } else {
+                        format!("{url}\n{alt}")
+                    };
+                    return Some(("Image".to_string(), body));
+                }
+            }
+        }
+    }
+
+    None
 }
 
 fn is_table_line(line: &str) -> bool {
@@ -286,6 +336,27 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                 }
                 in_paragraph = false;
             }
+            i += 1;
+            continue;
+        }
+
+        // 0. Media card marker: [[MEDIA:image|url|caption]] or standalone Markdown image ![alt](http...)
+        if let Some((title, body)) = parse_media_marker_line(trimmed) {
+            tokens.push(Token {
+                text: format!("[{title}]"),
+                punctuation: PunctuationKind::SentenceEnd,
+                char_len: title.len() + 2,
+                sentence_idx,
+                paragraph_idx,
+                section_path: current_section_path(&heading_stack),
+                kind: TokenKind::MediaCard,
+                card_title: Some(title),
+                card_body: Some(body),
+                joined_next: false,
+                soft_hyphen_split: false,
+            });
+            sentence_has_tokens = true;
+            in_paragraph = true;
             i += 1;
             continue;
         }
