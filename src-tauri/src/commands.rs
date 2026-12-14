@@ -92,6 +92,14 @@ pub fn step_word(state: State<'_, AppState>, delta: isize) -> Result<SessionSnap
     Ok(lock_service(&state)?.step_word(delta))
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub fn step_seconds(
+    state: State<'_, AppState>,
+    delta_secs: isize,
+) -> Result<SessionSnapshot, String> {
+    Ok(lock_service(&state)?.step_seconds(delta_secs))
+}
+
 #[tauri::command]
 pub fn step_sentence(state: State<'_, AppState>, delta: isize) -> Result<SessionSnapshot, String> {
     Ok(lock_service(&state)?.step_sentence(delta))

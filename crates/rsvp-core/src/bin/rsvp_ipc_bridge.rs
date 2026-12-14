@@ -59,6 +59,13 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let delta = req.args["delta"].as_i64().unwrap_or(0) as isize;
             Ok(serde_json::to_value(service.step_word(delta)).unwrap())
         }
+        "step_seconds" => {
+            let delta_secs = req.args["delta_secs"]
+                .as_i64()
+                .or_else(|| req.args["delta"].as_i64())
+                .unwrap_or(0) as isize;
+            Ok(serde_json::to_value(service.step_seconds(delta_secs)).unwrap())
+        }
         "step_sentence" => {
             let delta = req.args["delta"].as_i64().unwrap_or(0) as isize;
             Ok(serde_json::to_value(service.step_sentence(delta)).unwrap())

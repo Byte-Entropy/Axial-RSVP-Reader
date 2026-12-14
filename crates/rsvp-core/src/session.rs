@@ -504,6 +504,19 @@ impl ReaderSession {
         self.snapshot()
     }
 
+    /// Steps backward or forward by approximately `delta_secs` seconds at the current target WPM.
+    pub fn step_seconds(&mut self, delta_secs: isize) -> SessionSnapshot {
+        if delta_secs == 0 {
+            return self.snapshot();
+        }
+        let words_per_sec = self.target_wpm as f64 / 60.0;
+        let magnitude = (delta_secs.unsigned_abs() as f64 * words_per_sec)
+            .round()
+            .max(1.0) as isize;
+        let word_delta = if delta_secs < 0 { -magnitude } else { magnitude };
+        self.step_word(word_delta)
+    }
+
     pub fn step_sentence(&mut self, delta: isize) -> SessionSnapshot {
         if self.tokens.is_empty() {
             return self.snapshot();

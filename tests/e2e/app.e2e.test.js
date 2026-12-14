@@ -438,27 +438,26 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
   try {
     const doc = win.document;
 
-    // 1. Open runtime Edit Layout modal, move "controls" up above "stage", hide "chart" completely, unhide "outline"
+    // 1. Open runtime Edit Layout modal, reorder "controls" above "stage", cross out "chart", uncross "outline"
     doc.getElementById("edit-layout-btn").click();
     assert.ok(!doc.getElementById("layout-modal").classList.contains("hidden"));
     const controlsRow = doc.querySelector('#layout-order-list [data-panel-id="controls"]');
     assert.ok(controlsRow, "expected controls layout row");
-    controlsRow.querySelector(".layout-up-btn").click();
+    controlsRow.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     // Default order is ["outline", "stage", "controls", "chart", "bookmarks"]
     // Moving controls up 1 puts it at index 1 (above stage at index 2)
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "1");
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "2");
 
-    // Outline tray starts hidden by default; unhiding makes it visible, hiding chart hides entire card
+    // Outline tray starts crossed out (hidden); clicking uncrosses & unhides it; clicking chart crosses & hides it
     assert.ok(doc.getElementById("outline-card").classList.contains("panel-hidden"));
-    const outlineCheckbox = doc.querySelector('#layout-order-list [data-panel-id="outline"] .layout-visible-checkbox');
-    outlineCheckbox.checked = true;
-    outlineCheckbox.dispatchEvent(new win.Event("change"));
+    const outlineRow = doc.querySelector('#layout-order-list [data-panel-id="outline"]');
+    assert.ok(outlineRow.classList.contains("is-crossed"));
+    outlineRow.click();
     assert.ok(!doc.getElementById("outline-card").classList.contains("panel-hidden"));
 
-    const chartCheckbox = doc.querySelector('#layout-order-list [data-panel-id="chart"] .layout-visible-checkbox');
-    chartCheckbox.checked = false;
-    chartCheckbox.dispatchEvent(new win.Event("change"));
+    const chartRow = doc.querySelector('#layout-order-list [data-panel-id="chart"]');
+    chartRow.click();
     assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     doc.getElementById("layout-close-btn").click();
 

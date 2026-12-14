@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>UltraSpeedReader</title>
   <link rel="stylesheet" href="styles/main.css" />
 </head>
@@ -294,16 +294,32 @@
 
       <section class="surface-card reader-controls" data-panel-id="controls">
         <div class="button-row">
-          <button id="step-para-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous paragraph (Ctrl+Shift+Left or {)">« Para</button>
-          <button id="step-sent-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous sentence (Ctrl+Left or [)">« Sent</button>
-          <button id="step-prev1-btn" type="button" class="btn btn-tonal btn-sm" title="Step back 1 word (,)">-1</button>
-          <button id="step-back-btn" type="button" class="btn btn-tonal btn-sm" title="Step back 5 words (Left)">← 5</button>
+          <button id="step-para-back-btn" type="button" class="btn btn-ghost nav-btn" title="Previous paragraph ({)">
+            <span class="nav-sym">«</span><span class="nav-sub">Para</span>
+          </button>
+          <button id="step-sent-back-btn" type="button" class="btn btn-ghost nav-btn" title="Previous sentence ([)">
+            <span class="nav-sym">&lt;</span><span class="nav-sub">Sent</span>
+          </button>
+          <button id="step-back-btn" type="button" class="btn btn-tonal nav-btn" title="Rewind 5 seconds (Left)">
+            <span class="nav-sym">←</span><span class="nav-sub">-5s</span>
+          </button>
+          <button id="step-prev1-btn" type="button" class="btn btn-tonal nav-btn" title="Back 1 word (,)">
+            <span class="nav-sym">-</span><span class="nav-sub">1w</span>
+          </button>
           <button id="pause-btn" type="button" class="btn btn-primary btn-transport">Pause</button>
-          <button id="step-fwd-btn" type="button" class="btn btn-tonal btn-sm" title="Step forward 5 words (Right)">5 →</button>
-          <button id="step-next1-btn" type="button" class="btn btn-tonal btn-sm" title="Step forward 1 word (.)">+1</button>
-          <button id="step-sent-fwd-btn" type="button" class="btn btn-ghost btn-sm" title="Next sentence (Ctrl+Right or ])">Sent »</button>
-          <button id="step-para-fwd-btn" type="button" class="btn btn-ghost btn-sm" title="Next paragraph (Ctrl+Shift+Right or })">Para »</button>
-          <button id="stop-btn" type="button" class="btn btn-danger btn-sm">Stop / Back</button>
+          <button id="step-next1-btn" type="button" class="btn btn-tonal nav-btn" title="Forward 1 word (.)">
+            <span class="nav-sym">+</span><span class="nav-sub">1w</span>
+          </button>
+          <button id="step-fwd-btn" type="button" class="btn btn-tonal nav-btn" title="Forward 5 seconds (Right)">
+            <span class="nav-sym">→</span><span class="nav-sub">+5s</span>
+          </button>
+          <button id="step-sent-fwd-btn" type="button" class="btn btn-ghost nav-btn" title="Next sentence (])">
+            <span class="nav-sym">&gt;</span><span class="nav-sub">Sent</span>
+          </button>
+          <button id="step-para-fwd-btn" type="button" class="btn btn-ghost nav-btn" title="Next paragraph (})">
+            <span class="nav-sym">»</span><span class="nav-sub">Para</span>
+          </button>
+          <button id="stop-btn" type="button" class="btn btn-danger btn-sm">Stop</button>
         </div>
 
         <div class="speed-control-row">
@@ -395,7 +411,7 @@
             <button id="layout-close-btn" type="button" class="btn btn-tonal btn-sm">Done</button>
           </div>
         </div>
-        <p class="muted">Reorder panels or toggle visibility completely. Changes apply live and save automatically.</p>
+        <p class="muted">Drag panels to reorder. Tap or long-press a panel to cross it out (hide) or restore it.</p>
         <ul id="layout-order-list" class="layout-editor-list"></ul>
       </div>
     </div>
@@ -416,10 +432,10 @@
           </div>
           <div class="shortcut-group">
             <span class="shortcut-group-title">Navigation</span>
-            <div class="shortcut-item"><kbd>,</kbd> / <kbd>.</kbd><span>Step ±1 word</span></div>
-            <div class="shortcut-item"><kbd>←</kbd> / <kbd>→</kbd><span>Step ±5 words</span></div>
-            <div class="shortcut-item"><kbd>[</kbd> / <kbd>]</kbd><span>Prev / Next sentence</span></div>
-            <div class="shortcut-item"><kbd>{</kbd> / <kbd>}</kbd><span>Prev / Next paragraph</span></div>
+            <div class="shortcut-item"><kbd>,</kbd> / <kbd>.</kbd><span>Step ±1 word (- / +)</span></div>
+            <div class="shortcut-item"><kbd>←</kbd> / <kbd>→</kbd><span>Jump ±5 seconds</span></div>
+            <div class="shortcut-item"><kbd>[</kbd> / <kbd>]</kbd><span>Prev / Next sentence (&lt; / &gt;)</span></div>
+            <div class="shortcut-item"><kbd>{</kbd> / <kbd>}</kbd><span>Prev / Next paragraph (« / »)</span></div>
           </div>
           <div class="shortcut-group">
             <span class="shortcut-group-title">Study &amp; Tools</span>
