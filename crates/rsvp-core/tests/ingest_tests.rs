@@ -199,3 +199,36 @@ Recurrent models are slow.";
         Some("2401.12345v2")
     );
 }
+
+#[test]
+fn two_column_pdf_bounding_box_sorter_reads_left_column_before_right_column() {
+    use rsvp_core::ingest::{sort_positioned_spans, PositionedSpan};
+
+    // Simulated IEEE/ACM 612pt-wide page with interleaved stream order
+    let spans = vec![
+        PositionedSpan { x: 180.0, y: 740.0, text: "Paper Title".into() },
+        // Interleaved left & right columns sharing the same y coordinates
+        PositionedSpan { x: 50.0, y: 680.0, text: "Left line 1".into() },
+        PositionedSpan { x: 320.0, y: 680.0, text: "Right line 1".into() },
+        PositionedSpan { x: 50.0, y: 660.0, text: "Left line 2".into() },
+        PositionedSpan { x: 320.0, y: 660.0, text: "Right line 2".into() },
+        PositionedSpan { x: 50.0, y: 640.0, text: "Left line 3".into() },
+        PositionedSpan { x: 320.0, y: 640.0, text: "Right line 3".into() },
+        PositionedSpan { x: 50.0, y: 620.0, text: "Left line 4".into() },
+        PositionedSpan { x: 320.0, y: 620.0, text: "Right line 4".into() },
+    ];
+
+    let (is_two_col, text) = sort_positioned_spans(&spans, 612.0);
+    assert!(is_two_col, "expected dual-column layout detected");
+
+    let pos_title = text.find("Paper Title").unwrap();
+    let pos_l1 = text.find("Left line 1").unwrap();
+    let pos_l4 = text.find("Left line 4").unwrap();
+    let pos_r1 = text.find("Right line 1").unwrap();
+    let pos_r4 = text.find("Right line 4").unwrap();
+
+    assert!(pos_title < pos_l1);
+    assert!(pos_l1 < pos_l4);
+    assert!(pos_l4 < pos_r1, "entire left column must precede right column:\n{text}");
+    assert!(pos_r1 < pos_r4);
+}
