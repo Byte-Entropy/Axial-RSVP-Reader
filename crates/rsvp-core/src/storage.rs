@@ -175,10 +175,47 @@ impl Storage {
     }
 
     fn make_snippet(text: &str) -> String {
-        let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Filter out media markers and strip raw Markdown heading/bold/bullet prefixes
+        let cleaned_lines: Vec<String> = text
+            .lines()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty() && !l.starts_with("[[MEDIA:"))
+            .map(|l| {
+                let no_hash = l.trim_start_matches('#').trim();
+                let no_bullet = no_hash
+                    .strip_prefix("* ")
+                    .or_else(|| no_hash.strip_prefix("- "))
+                    .or_else(|| no_hash.strip_prefix("> "))
+                    .unwrap_or(no_hash);
+                no_bullet.replace("**", "").replace("__", "")
+            })
+            .filter(|l| !l.is_empty())
+            .collect();
+
+        let mut collapsed = cleaned_lines
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        // Strip common web-scraper headers like "Earth Observatory 4 min read ..."
+        let lower = collapsed.to_ascii_lowercase();
+        if let Some(pos) = lower.find("min read") {
+            if pos < 48 {
+                let after = collapsed[pos + "min read".len()..]
+                    .trim_start_matches(|c: char| {
+                        c.is_whitespace() || matches!(c, '#' | '·' | '|' | '-' | '–' | '—' | ':')
+                    })
+                    .trim();
+                if !after.is_empty() {
+                    collapsed = after.to_string();
+                }
+            }
+        }
+
         let chars: Vec<char> = collapsed.chars().collect();
-        if chars.len() > 48 {
-            let prefix: String = chars[..48].iter().collect();
+        if chars.len() > 54 {
+            let prefix: String = chars[..54].iter().collect();
             format!("{prefix}...")
         } else {
             collapsed

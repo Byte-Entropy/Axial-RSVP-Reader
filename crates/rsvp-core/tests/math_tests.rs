@@ -94,4 +94,10 @@ fn paren_latex_inline_delimiters_and_double_escaped_render_cleanly() {
         tokens[0].section_path.as_deref(),
         Some("1. Formation of Glacial Ice & Glacier Types")
     );
+    // Bullet prefixes and inline ** bold markers should be stripped
+    assert!(!texts.contains(&"*"), "bullet '*' should be stripped: {texts:?}");
+    assert!(
+        texts.iter().all(|t| !t.contains("**")),
+        "inline '**' markers should be stripped: {texts:?}"
+    );
 }

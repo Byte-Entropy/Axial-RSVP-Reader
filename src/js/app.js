@@ -692,6 +692,7 @@ export function initApp(doc = document, win = window, options = {}) {
     const isReader = name === "reader";
     els.settingsScreen.classList.toggle("active", !isReader);
     els.readerScreen.classList.toggle("active", isReader);
+    els.editLayoutBtn?.classList.toggle("hidden", !isReader);
   }
 
   function isScientificModeActive() {
@@ -838,7 +839,12 @@ export function initApp(doc = document, win = window, options = {}) {
   function updateProgress(index, total) {
     currentTotalTokens = total || 0;
     const { percent, label } = formatProgress(index, total);
-    els.progressLabel.textContent = label;
+    const usesFrames = Boolean(
+      els.togglePhraseChunk?.checked || els.toggleSplitLong?.checked
+    );
+    els.progressLabel.textContent = usesFrames
+      ? label.replace(" (", " frames (")
+      : label;
     els.progressBar.style.width = `${percent}%`;
     els.progressTrack?.setAttribute("aria-valuenow", String(percent));
   }

@@ -16,7 +16,7 @@ A fast, low-footprint, structure-aware **RSVP (Rapid Serial Visual Presentation)
   - **Smart Citation Filtering:** Turns inline academic noise (`[14, 15]`, `(Smith et al., 2024)`, `(Fig. 2)`) into brief low-contrast pill badges (while preserving sentence-ending pauses).
   - **Multi-Word Phrase Chunking:** Groups short filler pairs (`"in the"`, `"due to"`, `"of a"`) into single frames.
   - **Compound & Hyphenated Splitting:** Splits long words (`14+` chars) at hyphen or syllable boundaries to keep them inside the central fixation span.
-  - **Math & Table Quarantine Cards:** Auto-pauses on display math blocks (`$$...$$`, `\begin{equation}`) and tables so you can inspect them cleanly and press `Space` to resume.
+  - **Math, Table & Media Quarantine Cards:** Auto-pauses on display math blocks (`$$...$$`, `\[...\]`, `\begin{equation}`, Wikipedia MathML), tables, and toggleable **Image, Video & Link Embed Cards** so you can inspect figures or equations cleanly and tap Resume / press `Space` to continue.
   - **Micro-Summary Section Checkpoints:** Briefly auto-pauses at major section transitions with extracted key terms from the completed section.
 
 ### Input Formats & Fast Ingestion
@@ -32,11 +32,15 @@ A fast, low-footprint, structure-aware **RSVP (Rapid Serial Visual Presentation)
 
 ## Keyboard Shortcuts
 - `Space` — Pause / Resume (or dismiss Quarantine/Checkpoint card)
-- `←` / `→` — Step back / forward 5 words
+- `,` / `.` — Step back / forward 1 word
+- `←` / `→` — Jump back / forward 5 seconds
 - `Ctrl+←` / `Ctrl+→` or `[` / `]` — Previous / next sentence
 - `Ctrl+Shift+←` / `Ctrl+Shift+→` or `{` / `}` — Previous / next paragraph
 - `↑` / `↓` — Increase / decrease WPM by 20
-- `Esc` — Stop and return to Settings
+- `G` — Open Section Outline (Table of Contents)
+- `B` — Bookmark current sentence
+- `?` — Toggle Keyboard Shortcuts cheat sheet
+- `Esc` — Close modal or return to Setup screen
 
 ## Quick Start
 
@@ -59,11 +63,20 @@ npm install
 npm test
 ```
 
-## Mobile Builds (Android `.aab` / iOS `.ipa`)
+## Mobile Builds (Android `.apk` / `.aab` & iOS `.ipa`)
 
 ```bash
-cargo install tauri-cli --version "^2"
-cargo tauri android init && cargo tauri android build
-# macOS only:
-cargo tauri ios init && cargo tauri ios build
+# Install Tauri CLI v2 (prebuilt via cargo-binstall, or cargo install)
+cargo binstall tauri-cli --version "^2" --no-confirm
+
+# Build Android ARM64 APK and install via ADB on Linux
+./dependencies/build_android_adb.sh
+
+# Manual Android build (inside src-tauri/)
+cargo tauri android init --ci
+cargo tauri android build --apk --debug --target aarch64
+
+# macOS only (iOS):
+cargo tauri ios init
+cargo tauri ios build
 ```

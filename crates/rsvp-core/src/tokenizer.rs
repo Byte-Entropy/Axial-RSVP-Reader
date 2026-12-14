@@ -492,10 +492,15 @@ pub fn tokenize(text: &str) -> Vec<Token> {
             continue;
         }
 
-        // 4. Normal prose line (with inline $$...$$, \[...\], and hybrid $...$ math extraction)
+        // 4. Normal prose line (strip leading Markdown bullet + inline bold ** / __ markers)
         let section_path = current_section_path(&heading_stack);
         in_paragraph = true;
-        for seg in split_inline_math_segments(trimmed) {
+        let prose_line = trimmed
+            .strip_prefix("* ")
+            .or_else(|| trimmed.strip_prefix("- "))
+            .or_else(|| trimmed.strip_prefix("• "))
+            .unwrap_or(trimmed);
+        for seg in split_inline_math_segments(prose_line) {
             match seg {
                 InlineSegment::MathCard(math_body) => {
                     let rendered_card = render_display_latex_unicode(math_body);
@@ -538,12 +543,17 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                 }
                 InlineSegment::Prose(prose) => {
                     for raw in prose.split_whitespace() {
-                        let punctuation = classify_punctuation(raw);
-                        section_words.push(raw.to_string());
+                        let cleaned = raw.replace("**", "").replace("__", "");
+                        let cleaned = cleaned.trim();
+                        if cleaned.is_empty() || cleaned == "*" || cleaned == "•" {
+                            continue;
+                        }
+                        let punctuation = classify_punctuation(cleaned);
+                        section_words.push(cleaned.to_string());
                         tokens.push(Token {
-                            text: raw.to_string(),
+                            text: cleaned.to_string(),
                             punctuation,
-                            char_len: raw.chars().count(),
+                            char_len: cleaned.chars().count(),
                             sentence_idx,
                             paragraph_idx,
                             section_path: section_path.clone(),

@@ -191,3 +191,35 @@ fn app_service_persists_lists_and_deletes_quote_bookmarks() {
     let after_del = svc.delete_bookmark(&listed[0].id).unwrap();
     assert!(after_del.is_empty());
 }
+
+#[test]
+fn storage_sanitizes_markdown_and_reading_time_headers_in_history_snippets() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Storage::new(dir.path().to_path_buf());
+
+    let e1 = storage
+        .save_to_history(
+            "### **Topic 7A: Foundations of Glacier Science**\n* **Ice fields** cover broad terrain.",
+            300,
+            0,
+        )
+        .unwrap();
+    assert!(!e1.snippet.contains("###"), "got: {}", e1.snippet);
+    assert!(!e1.snippet.contains("**"), "got: {}", e1.snippet);
+    assert!(e1.snippet.starts_with("Topic 7A: Foundations"), "got: {}", e1.snippet);
+
+    let e2 = storage
+        .save_to_history(
+            "Earth Observatory 4 min read\n# Climate Change Pushes Fires to Higher Ground",
+            300,
+            0,
+        )
+        .unwrap();
+    assert!(!e2.snippet.contains("min read"), "got: {}", e2.snippet);
+    assert!(!e2.snippet.contains('#'), "got: {}", e2.snippet);
+    assert!(
+        e2.snippet.starts_with("Climate Change Pushes Fires"),
+        "got: {}",
+        e2.snippet
+    );
+}

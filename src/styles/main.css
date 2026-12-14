@@ -79,7 +79,7 @@
   --error-border: rgba(197, 34, 31, 0.35);
   --error-text: #a51c19;
 
-  --vignette-gradient: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 28%, rgba(0, 0, 0, 0.42) 100%);
+  --vignette-gradient: radial-gradient(ellipse at center, rgba(28, 25, 23, 0) 58%, rgba(28, 25, 23, 0.14) 100%);
 }
 
 :root {
@@ -695,6 +695,20 @@ body.theatre-active .bookmarks-card {
 body.theatre-active .reader-controls {
   opacity: 0.62;
   filter: brightness(0.92);
+}
+
+/* Keep Light Mode crisp in Theatre Mode without gray brightness washout */
+[data-theme="light"] body.theatre-active .top-bar,
+[data-theme="light"] body.theatre-active .outline-card,
+[data-theme="light"] body.theatre-active .speed-chart-card,
+[data-theme="light"] body.theatre-active .bookmarks-card {
+  opacity: 0.25;
+  filter: none;
+}
+
+[data-theme="light"] body.theatre-active .reader-controls {
+  opacity: 0.72;
+  filter: none;
 }
 
 body.theatre-active .top-bar:hover,

@@ -440,7 +440,19 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
   try {
     const doc = win.document;
 
-    // 1. Open runtime Edit Layout modal, reorder "controls" above "stage", cross out "chart", uncross "outline"
+    // 1. Reorder button starts hidden on Settings screen and appears once reading starts
+    assert.ok(doc.getElementById("edit-layout-btn").classList.contains("hidden"));
+
+    // 2. Start reading a multi-section document with 0s countdown
+    doc.getElementById("user-input").value =
+      "# 1. Intro\nFirst key sentence here.\n\n# 2. Results\nSecond key sentence follows.";
+    doc.getElementById("countdown-select").value = "0";
+    doc.getElementById("start-btn").click();
+
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "playing");
+    assert.ok(!doc.getElementById("edit-layout-btn").classList.contains("hidden"));
+
+    // 3. Open runtime Reorder Layout modal inside Reader view, reorder "controls" above "stage", uncross "outline", toggle "chart"
     doc.getElementById("edit-layout-btn").click();
     assert.ok(!doc.getElementById("layout-modal").classList.contains("hidden"));
     const controlsRow = doc.querySelector('#layout-order-list [data-panel-id="controls"]');
@@ -466,14 +478,6 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     doc.querySelector('#layout-order-list [data-panel-id="chart"] .layout-eye-btn').click();
     assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     doc.getElementById("layout-close-btn").click();
-
-    // 2. Start reading a multi-section document with 0s countdown
-    doc.getElementById("user-input").value =
-      "# 1. Intro\nFirst key sentence here.\n\n# 2. Results\nSecond key sentence follows.";
-    doc.getElementById("countdown-select").value = "0";
-    doc.getElementById("start-btn").click();
-
-    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "playing");
     // Progress bar renders section mark(s) for multi-section doc
     assert.ok(doc.querySelectorAll("#progress-marks .progress-section-mark").length >= 1);
 
