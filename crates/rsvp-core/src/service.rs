@@ -144,6 +144,10 @@ impl AppService {
         self.session.step_word(delta)
     }
 
+    pub fn step_seconds(&mut self, delta_secs: isize) -> SessionSnapshot {
+        self.session.step_seconds(delta_secs)
+    }
+
     pub fn step_sentence(&mut self, delta: isize) -> SessionSnapshot {
         self.session.step_sentence(delta)
     }

@@ -127,7 +127,7 @@ body.theatre-active .theatre-vignette {
 .app-shell {
   max-width: 880px;
   margin: 0 auto;
-  padding: 20px;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -498,13 +498,39 @@ body.theatre-active .theatre-vignette {
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   color: var(--text-primary);
   background: var(--bg-surface-elevated);
-  transition: background-color 150ms ease, border-color 150ms ease, transform 60ms ease, box-shadow 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 90ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
 }
 
 .btn:active {
-  transform: translateY(1px);
+  transform: scale(0.96);
+}
+
+.nav-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 48px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  line-height: 1.1;
+}
+
+.nav-sym {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.nav-sub {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
 }
 
 .btn-primary {
@@ -867,23 +893,125 @@ kbd {
   outline: none;
 }
 
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.62);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
+  animation: modalFadeIn 180ms ease;
 }
 
 .modal-card {
   width: 100%;
   max-width: 520px;
-  max-height: 75vh;
-  overflow: hidden;
+  max-height: 78vh;
+  overflow-y: auto;
   box-shadow: var(--shadow-elevated);
+  animation: modalSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.layout-drag-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 11px 14px;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    opacity 180ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.layout-drag-item:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.layout-drag-item.is-dragging {
+  opacity: 0.55;
+  transform: scale(0.98);
+  cursor: grabbing;
+}
+
+.layout-drag-item.is-drop-target {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-primary-soft);
+}
+
+.layout-drag-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+
+.drag-handle {
+  color: var(--text-muted);
+  font-size: 1rem;
+  letter-spacing: -1px;
+  cursor: grab;
+}
+
+.layout-item-title {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: color 150ms ease;
+}
+
+.layout-drag-item.is-crossed {
+  opacity: 0.55;
+}
+
+.layout-drag-item.is-crossed .layout-item-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.layout-state-pill {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.layout-drag-item:not(.is-crossed) .layout-state-pill {
+  color: var(--accent-primary);
+  border-color: var(--accent-primary-soft);
 }
 
 .toc-item-btn {
@@ -1240,7 +1368,7 @@ kbd {
 
 @media (max-width: 640px) {
   .app-shell {
-    padding: 12px;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
   }
 
   .controls-main {
@@ -1249,6 +1377,17 @@ kbd {
 
   .start-action .btn {
     width: 100%;
+  }
+
+  .nav-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+
+  .btn-transport {
+    min-height: 46px;
+    min-width: 96px;
   }
 
   .shortcuts-hint {

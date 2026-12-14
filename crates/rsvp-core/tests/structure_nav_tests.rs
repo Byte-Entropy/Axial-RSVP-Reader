@@ -128,3 +128,21 @@ fn repeated_forward_sentence_and_paragraph_steps_advance_every_time() {
     assert_eq!(p2.current_word.as_deref(), Some("Para"));
     assert!(p2.index > p1.index, "second para++ must advance past para 2 (p1={}, p2={})", p1.index, p2.index);
 }
+
+#[test]
+fn step_seconds_jumps_proportional_to_wpm() {
+    let mut session = ReaderSession::new();
+    let doc = (0..100).map(|i| format!("w{i}")).collect::<Vec<_>>().join(" ");
+    // 300 WPM = 5 words/sec -> +5s = +25 words
+    session.start(&doc, 300, 0).unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.pause();
+
+    let fwd = session.step_seconds(5);
+    assert_eq!(fwd.index, 25);
+
+    let back = session.step_seconds(-5);
+    assert_eq!(back.index, 0);
+}

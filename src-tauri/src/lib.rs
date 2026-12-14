@@ -15,6 +15,13 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("UltraSpeedReader"));
             app.manage(AppState(Mutex::new(AppService::new(data_dir))));
+            #[cfg(desktop)]
+            if let (Some(win), Some(icon)) = (
+                app.get_webview_window("main"),
+                app.default_window_icon().cloned(),
+            ) {
+                let _ = win.set_icon(icon);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -30,6 +37,7 @@ pub fn run() {
             commands::stop_session,
             commands::set_wpm,
             commands::step_word,
+            commands::step_seconds,
             commands::step_sentence,
             commands::step_paragraph,
             commands::jump_to_index,

@@ -199,51 +199,129 @@ export function initApp(doc = document, win = window, options = {}) {
     void persistPreferences();
   }
 
+  let draggedPanelId = null;
+
+  function reorderPanelBefore(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const fromIdx = readerPanelOrder.indexOf(sourceId);
+    const toIdx = readerPanelOrder.indexOf(targetId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const updated = [...readerPanelOrder];
+    const [moved] = updated.splice(fromIdx, 1);
+    updated.splice(toIdx, 0, moved);
+    applyPanelLayout(updated, Array.from(hiddenReaderPanels));
+    void persistPreferences();
+  }
+
   function renderLayoutOrderList() {
     if (!els.layoutOrderList) return;
     els.layoutOrderList.innerHTML = "";
-    readerPanelOrder.forEach((id, idx) => {
+    readerPanelOrder.forEach((id) => {
+      const isHidden = hiddenReaderPanels.has(id);
+      const isLocked = id === "stage";
+
       const li = doc.createElement("li");
-      li.className = "layout-order-item";
+      li.className = isHidden ? "layout-drag-item is-crossed" : "layout-drag-item";
       li.dataset.panelId = id;
+      li.draggable = true;
+      li.tabIndex = 0;
 
-      const labelWrap = doc.createElement("label");
-      labelWrap.className = "layout-visibility-label";
+      const left = doc.createElement("div");
+      left.className = "layout-drag-left";
 
-      const checkbox = doc.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.className = "layout-visible-checkbox";
-      checkbox.checked = !hiddenReaderPanels.has(id);
-      checkbox.disabled = id === "stage";
-      checkbox.addEventListener("change", () => togglePanelVisibility(id, checkbox.checked));
+      const handle = doc.createElement("span");
+      handle.className = "drag-handle";
+      handle.textContent = "⋮⋮";
+      handle.setAttribute("aria-hidden", "true");
 
-      const labelText = doc.createElement("span");
-      labelText.textContent = `${idx + 1}. ${PANEL_LABELS[id] || id}`;
+      const title = doc.createElement("span");
+      title.className = "layout-item-title";
+      title.textContent = PANEL_LABELS[id] || id;
 
-      labelWrap.appendChild(checkbox);
-      labelWrap.appendChild(labelText);
+      left.appendChild(handle);
+      left.appendChild(title);
 
-      const actions = doc.createElement("div");
-      actions.className = "layout-order-actions";
+      const pill = doc.createElement("span");
+      pill.className = "layout-state-pill";
+      pill.textContent = isLocked ? "Always on" : isHidden ? "Hidden" : "Visible";
 
-      const upBtn = doc.createElement("button");
-      upBtn.type = "button";
-      upBtn.className = "btn btn-ghost btn-sm layout-up-btn";
-      upBtn.textContent = "↑";
-      upBtn.disabled = idx === 0;
-      upBtn.addEventListener("click", () => movePanel(id, -1));
+      li.appendChild(left);
+      li.appendChild(pill);
 
-      const downBtn = doc.createElement("button");
-      downBtn.type = "button";
-      downBtn.className = "btn btn-ghost btn-sm layout-down-btn";
-      downBtn.textContent = "↓";
-      downBtn.disabled = idx === readerPanelOrder.length - 1;
-      downBtn.addEventListener("click", () => movePanel(id, 1));
+      // Click/tap or long-press (~450ms on touch) toggles crossed-out (hidden) state
+      let longPressTimer = null;
+      let longPressTriggered = false;
 
-      actions.appendChild(upBtn);
-      actions.appendChild(downBtn);
-      li.appendChild(labelWrap);
-      li.appendChild(actions);
+      li.addEventListener("pointerdown", () => {
+        if (isLocked) return;
+        longPressTriggered = false;
+        longPressTimer = win.setTimeout(() => {
+          longPressTriggered = true;
+          togglePanelVisibility(id, hiddenReaderPanels.has(id));
+        }, 450);
+      });
+      const clearLongPress = () => {
+        if (longPressTimer !== null) {
+          win.clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+      };
+      li.addEventListener("pointerup", clearLongPress);
+      li.addEventListener("pointercancel", clearLongPress);
+      li.addEventListener("pointerleave", clearLongPress);
+
+      li.addEventListener("click", () => {
+        if (isLocked || longPressTriggered) {
+          longPressTriggered = false;
+          return;
+        }
+        togglePanelVisibility(id, hiddenReaderPanels.has(id));
+      });
+
+      // Keyboard accessibility: Enter/Space toggles visibility, ArrowUp/Down reorders
+      li.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          movePanel(id, -1);
+        } else if (event.key === "ArrowDown") {
+          event.preventDefault();
+          movePanel(id, 1);
+        } else if ((event.key === "Enter" || event.code === "Space") && !isLocked) {
+          event.preventDefault();
+          togglePanelVisibility(id, hiddenReaderPanels.has(id));
+        }
+      });
+
+      // HTML5 Drag & Drop reordering
+      li.addEventListener("dragstart", (event) => {
+        clearLongPress();
+        draggedPanelId = id;
+        li.classList.add("is-dragging");
+        event.dataTransfer?.setData("text/plain", id);
+      });
+      li.addEventListener("dragend", () => {
+        draggedPanelId = null;
+        li.classList.remove("is-dragging");
+        els.layoutOrderList
+          .querySelectorAll(".is-drop-target")
+          .forEach((el) => el.classList.remove("is-drop-target"));
+      });
+      li.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        if (draggedPanelId && draggedPanelId !== id) {
+          li.classList.add("is-drop-target");
+        }
+      });
+      li.addEventListener("dragleave", () => {
+        li.classList.remove("is-drop-target");
+      });
+      li.addEventListener("drop", (event) => {
+        event.preventDefault();
+        li.classList.remove("is-drop-target");
+        const sourceId = draggedPanelId || event.dataTransfer?.getData("text/plain");
+        reorderPanelBefore(sourceId, id);
+      });
+
       els.layoutOrderList.appendChild(li);
     });
   }
@@ -866,8 +944,11 @@ export function initApp(doc = document, win = window, options = {}) {
         ? "step_sentence"
         : mode === "paragraph"
           ? "step_paragraph"
-          : "step_word";
-    const snap = await invoke(cmd, { delta });
+          : mode === "seconds"
+            ? "step_seconds"
+            : "step_word";
+    const args = mode === "seconds" ? { delta_secs: delta } : { delta };
+    const snap = await invoke(cmd, args);
     if (snap.state?.kind && snap.state.kind !== currentStateKind) {
       applySnapshot(snap);
       return;
@@ -1090,11 +1171,35 @@ export function initApp(doc = document, win = window, options = {}) {
   els.stepParaBackBtn?.addEventListener("click", () => void handleStep(-1, "paragraph"));
   els.stepSentBackBtn?.addEventListener("click", () => void handleStep(-1, "sentence"));
   els.stepPrev1Btn?.addEventListener("click", () => void handleStep(-1, "word"));
-  els.stepBackBtn.addEventListener("click", () => void handleStep(-5, "word"));
-  els.stepFwdBtn.addEventListener("click", () => void handleStep(5, "word"));
+  els.stepBackBtn.addEventListener("click", () => void handleStep(-5, "seconds"));
+  els.stepFwdBtn.addEventListener("click", () => void handleStep(5, "seconds"));
   els.stepNext1Btn?.addEventListener("click", () => void handleStep(1, "word"));
   els.stepSentFwdBtn?.addEventListener("click", () => void handleStep(1, "sentence"));
   els.stepParaFwdBtn?.addEventListener("click", () => void handleStep(1, "paragraph"));
+
+  // Mobile touch gestures on RSVP viewport: tap to pause/resume, horizontal swipe to step ±1 word
+  const rsvpViewport = doc.querySelector(".rsvp-viewport");
+  let touchStartX = null;
+  let touchStartY = null;
+  rsvpViewport?.addEventListener("touchstart", (event) => {
+    const t = event.changedTouches?.[0];
+    if (!t) return;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+  }, { passive: true });
+  rsvpViewport?.addEventListener("touchend", (event) => {
+    const t = event.changedTouches?.[0];
+    if (!t || touchStartX === null || touchStartY === null) return;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    touchStartX = null;
+    touchStartY = null;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      void handleStep(dx > 0 ? -1 : 1, "word");
+    } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
+      void handlePauseToggle();
+    }
+  }, { passive: true });
   els.readerWpmSlider.addEventListener("input", () => {
     void handleLiveWpmChange(els.readerWpmSlider.value);
   });
@@ -1196,7 +1301,7 @@ export function initApp(doc = document, win = window, options = {}) {
       } else if (event.ctrlKey) {
         void handleStep(-1, "sentence");
       } else {
-        void handleStep(-5, "word");
+        void handleStep(-5, "seconds");
       }
     } else if (event.code === "ArrowRight") {
       event.preventDefault();
@@ -1205,7 +1310,7 @@ export function initApp(doc = document, win = window, options = {}) {
       } else if (event.ctrlKey) {
         void handleStep(1, "sentence");
       } else {
-        void handleStep(5, "word");
+        void handleStep(5, "seconds");
       }
     } else if (event.key === ",") {
       event.preventDefault();
