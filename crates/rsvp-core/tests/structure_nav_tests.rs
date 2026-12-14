@@ -1,0 +1,88 @@
+use rsvp_core::pacer::PacingConfig;
+use rsvp_core::session::ReaderSession;
+
+#[test]
+fn sentence_and_paragraph_rewind_snap_cleanly_and_trigger_speed_dip_recovery() {
+    let mut session = ReaderSession::new();
+    session.configure(
+        PacingConfig {
+            soft_start_enabled: false,
+            soft_start_words: 10,
+            soft_start_ratio: 0.40,
+            punctuation_pacing_enabled: false,
+        },
+        false,
+    );
+
+    let text = "# 1. Intro\n## Background\nFirst sentence here. Second sentence follows now.\n\nNew paragraph starts here. Final sentence ends it.";
+    session.start(text, 500, 0).unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.tick_countdown();
+
+    // Advance into the second sentence ("First", "sentence", "here.", "Second", "sentence")
+    for _ in 0..5 {
+        let f = session.next_word().unwrap();
+        assert_eq!(f.section_path.as_deref(), Some("1. Intro > Background"));
+    }
+    assert_eq!(session.snapshot().effective_wpm, 500);
+
+    // Sentence rewind snaps back to start of second sentence ("Second") and dips speed by 20% (500 -> 400)
+    let snap = session.step_sentence(-1);
+    assert_eq!(snap.current_word.as_deref(), Some("Second"));
+    assert_eq!(
+        snap.current_sentence.as_deref(),
+        Some("Second sentence follows now.")
+    );
+
+    let dipped = session.next_word().unwrap();
+    assert_eq!(dipped.word, "Second");
+    assert_eq!(dipped.effective_wpm, 400); // 20% dip from 500
+
+    // Subsequent words ramp back up toward 500
+    let next = session.next_word().unwrap();
+    assert!(next.effective_wpm > 400 && next.effective_wpm <= 500);
+
+    // Jump forward to next paragraph
+    let para_snap = session.step_paragraph(1);
+    assert_eq!(para_snap.current_word.as_deref(), Some("New"));
+    assert_eq!(
+        para_snap.current_sentence.as_deref(),
+        Some("New paragraph starts here.")
+    );
+
+    // Jump back to previous paragraph
+    let prev_para = session.step_paragraph(-1);
+    assert_eq!(prev_para.current_word.as_deref(), Some("First"));
+}
+
+#[test]
+fn step_word_backward_also_triggers_speed_dip_recovery() {
+    let mut session = ReaderSession::new();
+    session.configure(
+        PacingConfig {
+            soft_start_enabled: false,
+            soft_start_words: 10,
+            soft_start_ratio: 0.40,
+            punctuation_pacing_enabled: false,
+        },
+        false,
+    );
+
+    session
+        .start("one two three four five six seven eight nine ten", 400, 0)
+        .unwrap();
+    session.tick_countdown();
+    session.tick_countdown();
+    session.tick_countdown();
+
+    for _ in 0..6 {
+        session.next_word();
+    }
+    assert_eq!(session.snapshot().effective_wpm, 400);
+
+    // Step back 3 words -> dips to 80% of 400 = 320 WPM
+    session.step_word(-3);
+    let f = session.next_word().unwrap();
+    assert_eq!(f.effective_wpm, 320);
+}

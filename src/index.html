@@ -127,6 +127,11 @@
           <div id="progress-bar" class="progress-fill" style="width: 0%"></div>
         </div>
 
+        <div id="ambient-context" class="ambient-context">
+          <div id="section-breadcrumb" class="section-breadcrumb hidden"></div>
+          <div id="paused-sentence-preview" class="paused-sentence-preview hidden"></div>
+        </div>
+
         <div class="rsvp-viewport" aria-live="off">
           <div class="focal-guide focal-guide-top" aria-hidden="true"></div>
           <div id="word-display" class="word-display">
@@ -139,15 +144,17 @@
 
         <div class="reader-status-row">
           <span id="reader-state-label" class="muted">Ready</span>
-          <span class="shortcuts-hint muted">Space: Pause · ←/→: Step · ↑/↓: WPM · Esc: Back</span>
+          <span class="shortcuts-hint muted">Space: Pause · ←/→: Step · [/]: Sentence · {/}: Paragraph · ↑/↓: WPM · Esc: Back</span>
         </div>
       </section>
 
       <section class="surface-card reader-controls">
         <div class="button-row">
+          <button id="step-sent-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous sentence (Ctrl+Left or [)">« Sent</button>
           <button id="step-back-btn" type="button" class="btn btn-tonal">← Back 5</button>
           <button id="pause-btn" type="button" class="btn btn-primary btn-transport">Pause</button>
           <button id="step-fwd-btn" type="button" class="btn btn-tonal">Forward 5 →</button>
+          <button id="step-sent-fwd-btn" type="button" class="btn btn-ghost btn-sm" title="Next sentence (Ctrl+Right or ])">Sent »</button>
           <button id="stop-btn" type="button" class="btn btn-danger">Stop / Back</button>
         </div>
 

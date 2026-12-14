@@ -542,6 +542,33 @@ body.theatre-active .shortcuts-hint {
   transition: width 80ms linear;
 }
 
+.ambient-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.section-breadcrumb {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.paused-sentence-preview {
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  background: var(--bg-surface-recessed);
+  border-left: 2px solid var(--accent-primary);
+  padding: 6px 10px;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
 .rsvp-viewport {
   position: relative;
   min-height: 220px;
