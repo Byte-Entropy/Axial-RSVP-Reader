@@ -291,3 +291,59 @@ test("E2E: stopping while pause_session is in flight does not overwrite Idle bac
     win.close();
   }
 });
+
+test("E2E: theme toggle, graph hide/show, and theatre mode activation/deactivation", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-theme-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+
+    // 1. Dark theme by default; toggling switches to light and persists
+    assert.equal(doc.documentElement.getAttribute("data-theme"), "dark");
+    doc.getElementById("theme-toggle-btn").click();
+    assert.equal(doc.documentElement.getAttribute("data-theme"), "light");
+    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "Dark Mode");
+
+    // 2. Toggle graph hidden -> hides #speed-chart-body and updates aria-expanded
+    const chartBtn = doc.getElementById("toggle-chart-btn");
+    const chartBody = doc.getElementById("speed-chart-body");
+    assert.ok(!chartBody.classList.contains("hidden"));
+    chartBtn.click();
+    assert.ok(chartBody.classList.contains("hidden"));
+    assert.equal(chartBtn.getAttribute("aria-expanded"), "false");
+    assert.equal(chartBtn.textContent, "Show Graph");
+
+    // 3. Start reading -> theatre mode activates when live, deactivates on Pause & Stop
+    assert.ok(!doc.body.classList.contains("theatre-active"));
+    doc.getElementById("user-input").value = "One two three four five six seven eight";
+    doc.getElementById("wpm-input").value = "500";
+    doc.getElementById("start-btn").click();
+
+    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Reading");
+    assert.ok(doc.body.classList.contains("theatre-active"), "expected theatre-active while live");
+
+    doc.getElementById("pause-btn").click();
+    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Paused");
+    assert.ok(!doc.body.classList.contains("theatre-active"), "expected theatre-active off when paused");
+
+    // 4. Verify persisted theme & show_speed_chart in real Rust storage
+    const cfg = await bridge.invoke("load_config");
+    assert.equal(cfg.preferences.theme, "light");
+    assert.equal(cfg.preferences.show_speed_chart, false);
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,22 +7,35 @@
   <link rel="stylesheet" href="styles/main.css" />
 </head>
 <body>
+  <div id="theatre-vignette" class="theatre-vignette" aria-hidden="true"></div>
+
   <div id="app" class="app-shell">
     <header class="top-bar">
       <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
         <h1>UltraSpeedReader</h1>
       </div>
-      <div class="header-meta" id="header-status">Ready</div>
+      <div class="header-actions">
+        <span class="status-pill" id="header-status">Ready</span>
+        <button
+          id="theme-toggle-btn"
+          type="button"
+          class="btn btn-tonal btn-sm"
+          aria-label="Switch color theme"
+          title="Toggle Dark / Light theme"
+        >
+          Light Mode
+        </button>
+      </div>
     </header>
 
     <!-- Settings & Library Screen -->
     <main id="settings-screen" class="screen active" aria-label="Settings and Library">
-      <section class="panel">
-        <div class="panel-header">
+      <section class="surface-card">
+        <div class="card-header">
           <label for="user-input" class="section-label">Text to Read</label>
           <div class="input-actions">
-            <label class="btn btn-ghost btn-sm file-btn">
+            <label class="btn btn-tonal btn-sm file-btn">
               Import .txt
               <input id="file-input" type="file" accept=".txt,text/plain" hidden />
             </label>
@@ -38,41 +51,43 @@
         <div id="form-error" class="error-banner hidden" role="alert"></div>
       </section>
 
-      <section class="panel controls-grid">
-        <div class="control-group">
-          <div class="control-row">
-            <label for="wpm-input" class="section-label">Target Speed (WPM)</label>
+      <section class="surface-card controls-card">
+        <div class="controls-main">
+          <div class="control-group">
+            <div class="control-row">
+              <label for="wpm-input" class="section-label">Target Speed (WPM)</label>
+              <input
+                id="wpm-input"
+                type="number"
+                min="50"
+                max="1500"
+                step="10"
+                value="260"
+                class="number-input"
+              />
+            </div>
             <input
-              id="wpm-input"
-              type="number"
+              id="settings-wpm-slider"
+              type="range"
               min="50"
               max="1500"
               step="10"
               value="260"
-              class="number-input"
+              class="slider"
+              aria-label="Target WPM slider"
             />
+            <div class="range-hints">
+              <span>50 WPM</span>
+              <span>260 default</span>
+              <span>1500 WPM</span>
+            </div>
           </div>
-          <input
-            id="settings-wpm-slider"
-            type="range"
-            min="50"
-            max="1500"
-            step="10"
-            value="260"
-            class="slider"
-            aria-label="Target WPM slider"
-          />
-          <div class="range-hints">
-            <span>50 WPM</span>
-            <span>260 default</span>
-            <span>1500 WPM</span>
-          </div>
-        </div>
 
-        <div class="start-action">
-          <button id="start-btn" type="button" class="btn btn-primary btn-lg">
-            Start Reading
-          </button>
+          <div class="start-action">
+            <button id="start-btn" type="button" class="btn btn-primary btn-lg">
+              Start Reading
+            </button>
+          </div>
         </div>
 
         <div class="toggles-row">
@@ -91,8 +106,8 @@
         </div>
       </section>
 
-      <section class="panel history-panel">
-        <div class="panel-header">
+      <section class="surface-card history-card">
+        <div class="card-header">
           <h2 class="section-label">Recent Texts</h2>
           <span id="history-count" class="muted">0 saved</span>
         </div>
@@ -103,9 +118,9 @@
 
     <!-- Reader Screen -->
     <main id="reader-screen" class="screen" aria-label="RSVP Reader">
-      <section class="reader-stage panel">
+      <section class="surface-card reader-stage">
         <div class="progress-meta">
-          <span id="progress-label">0 / 0 (0%)</span>
+          <span id="progress-label" class="progress-text">0 / 0 (0%)</span>
           <span id="live-wpm-badge" class="badge">260 WPM</span>
         </div>
         <div class="progress-track" aria-hidden="true">
@@ -128,16 +143,16 @@
         </div>
       </section>
 
-      <section class="panel reader-controls">
+      <section class="surface-card reader-controls">
         <div class="button-row">
-          <button id="step-back-btn" type="button" class="btn btn-ghost">← Back 5</button>
-          <button id="pause-btn" type="button" class="btn btn-primary">Pause</button>
-          <button id="step-fwd-btn" type="button" class="btn btn-ghost">Forward 5 →</button>
+          <button id="step-back-btn" type="button" class="btn btn-tonal">← Back 5</button>
+          <button id="pause-btn" type="button" class="btn btn-primary btn-transport">Pause</button>
+          <button id="step-fwd-btn" type="button" class="btn btn-tonal">Forward 5 →</button>
           <button id="stop-btn" type="button" class="btn btn-danger">Stop / Back</button>
         </div>
 
         <div class="speed-control-row">
-          <label for="reader-wpm-slider" class="section-label">Live Speed</label>
+          <label for="reader-wpm-slider" class="section-label">Target Speed</label>
           <input
             id="reader-wpm-slider"
             type="range"
@@ -150,12 +165,25 @@
           />
           <span id="reader-wpm-value" class="wpm-readout">260 WPM</span>
         </div>
+      </section>
 
-        <div class="speed-chart-block">
-          <div class="panel-header">
+      <section class="surface-card speed-chart-card">
+        <div class="card-header">
+          <div class="chart-title-group">
             <span class="section-label">Speed Curve (WPM)</span>
             <span id="chart-meta" class="muted">0 words</span>
           </div>
+          <button
+            id="toggle-chart-btn"
+            type="button"
+            class="btn btn-ghost btn-sm"
+            aria-expanded="true"
+            aria-controls="speed-chart-body"
+          >
+            Hide Graph
+          </button>
+        </div>
+        <div id="speed-chart-body" class="speed-chart-body">
           <svg
             id="speed-chart-svg"
             class="speed-chart-svg"

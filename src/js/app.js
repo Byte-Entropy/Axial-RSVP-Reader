@@ -11,6 +11,7 @@ export function initApp(doc = document, win = window, options = {}) {
 
   const els = {
     headerStatus: doc.getElementById("header-status"),
+    themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     settingsScreen: doc.getElementById("settings-screen"),
     readerScreen: doc.getElementById("reader-screen"),
     userInput: doc.getElementById("user-input"),
@@ -40,6 +41,8 @@ export function initApp(doc = document, win = window, options = {}) {
     stopBtn: doc.getElementById("stop-btn"),
     readerWpmSlider: doc.getElementById("reader-wpm-slider"),
     readerWpmValue: doc.getElementById("reader-wpm-value"),
+    toggleChartBtn: doc.getElementById("toggle-chart-btn"),
+    speedChartBody: doc.getElementById("speed-chart-body"),
     speedChartSvg: doc.getElementById("speed-chart-svg"),
     chartMeta: doc.getElementById("chart-meta"),
   };
@@ -47,7 +50,33 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentStateKind = "idle";
   let currentTargetWpm = 260;
   let orpEnabled = true;
+  let currentTheme = "dark";
+  let showSpeedChart = true;
+  let softStartWords = 15;
   let speedSamples = [];
+
+  function applyTheme(theme) {
+    currentTheme = theme === "light" ? "light" : "dark";
+    doc.documentElement.setAttribute("data-theme", currentTheme);
+    if (els.themeToggleBtn) {
+      els.themeToggleBtn.textContent = currentTheme === "dark" ? "Light Mode" : "Dark Mode";
+    }
+  }
+
+  function applyChartVisibility(visible) {
+    showSpeedChart = Boolean(visible);
+    if (els.speedChartBody) {
+      els.speedChartBody.classList.toggle("hidden", !showSpeedChart);
+    }
+    if (els.toggleChartBtn) {
+      els.toggleChartBtn.textContent = showSpeedChart ? "Hide Graph" : "Show Graph";
+      els.toggleChartBtn.setAttribute("aria-expanded", String(showSpeedChart));
+    }
+  }
+
+  function setTheatreMode(active) {
+    doc.body.classList.toggle("theatre-active", Boolean(active));
+  }
 
   function showError(msg) {
     if (!msg) {
@@ -98,6 +127,7 @@ export function initApp(doc = document, win = window, options = {}) {
     currentStateKind = snap.state?.kind ?? "idle";
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
+    setTheatreMode(currentStateKind === "playing");
     if (Array.isArray(snap.speed_samples)) {
       speedSamples = snap.speed_samples;
       updateChart();
@@ -135,7 +165,9 @@ export function initApp(doc = document, win = window, options = {}) {
       orp_enabled: Boolean(els.toggleOrp?.checked ?? true),
       soft_start_enabled: Boolean(els.toggleSoftStart?.checked ?? true),
       punctuation_pacing_enabled: Boolean(els.togglePunctuation?.checked ?? true),
-      soft_start_words: 15,
+      soft_start_words: softStartWords,
+      theme: currentTheme,
+      show_speed_chart: showSpeedChart,
     };
   }
 
@@ -150,6 +182,9 @@ export function initApp(doc = document, win = window, options = {}) {
     const prefs = cfg?.preferences ?? {};
     const wpm = sanitizeWpm(prefs.wpm ?? 260);
     orpEnabled = prefs.orp_enabled ?? true;
+    softStartWords = prefs.soft_start_words ?? 15;
+    applyTheme(prefs.theme ?? "dark");
+    applyChartVisibility(prefs.show_speed_chart ?? true);
     if (els.toggleOrp) els.toggleOrp.checked = orpEnabled;
     if (els.toggleSoftStart) els.toggleSoftStart.checked = prefs.soft_start_enabled ?? true;
     if (els.togglePunctuation) els.togglePunctuation.checked = prefs.punctuation_pacing_enabled ?? true;
@@ -224,6 +259,7 @@ export function initApp(doc = document, win = window, options = {}) {
     }
 
     currentStateKind = frame.state?.kind ?? "playing";
+    setTheatreMode(currentStateKind === "playing");
     setWordText(frame.left, frame.focal, frame.right, orpEnabled);
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
@@ -296,6 +332,7 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handleStop() {
     timerGuard.cancel();
+    setTheatreMode(false);
     await invoke("stop_session");
     currentStateKind = "idle";
     showScreen("settings");
@@ -342,7 +379,18 @@ export function initApp(doc = document, win = window, options = {}) {
     if (!file) return;
     const text = await file.text();
     els.userInput.value = text;
+    els.fileInput.value = "";
     showError("");
+  });
+
+  els.themeToggleBtn?.addEventListener("click", () => {
+    applyTheme(currentTheme === "dark" ? "light" : "dark");
+    void persistPreferences();
+  });
+
+  els.toggleChartBtn?.addEventListener("click", () => {
+    applyChartVisibility(!showSpeedChart);
+    void persistPreferences();
   });
 
   els.startBtn.addEventListener("click", () => void handleStart());
@@ -360,6 +408,7 @@ export function initApp(doc = document, win = window, options = {}) {
   doc.addEventListener("keydown", (event) => {
     if (!els.readerScreen.classList.contains("active")) return;
     if (event.code === "Space") {
+      if (event.repeat) return;
       event.preventDefault();
       void handlePauseToggle();
     } else if (event.code === "Escape") {
