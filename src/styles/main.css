@@ -101,12 +101,33 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
+  overflow-x: hidden;
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   transition: background-color 220ms ease, color 220ms ease;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.quarantine-body::-webkit-scrollbar,
+.preview-sentences-stack::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.modal-card,
+.quarantine-body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 /* Theatre View Vignette Overlay */
@@ -125,6 +146,7 @@ body.theatre-active .theatre-vignette {
 }
 
 .app-shell {
+  width: 100%;
   max-width: 880px;
   margin: 0 auto;
   padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
@@ -138,7 +160,9 @@ body.theatre-active .theatre-vignette {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  width: 100%;
   padding: 4px 2px;
   transition: opacity var(--theatre-transition), filter var(--theatre-transition);
 }
@@ -1228,41 +1252,18 @@ kbd {
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  scroll-behavior: smooth;
+  overflow-anchor: none;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .preview-sentences-stack.is-expanded {
   max-height: 152px;
   overflow-y: auto;
-  padding-right: 4px;
-}
-
-.preview-sentences-stack.is-expanded.is-scrolling,
-.preview-sentences-stack.is-expanded:hover {
-  scrollbar-color: var(--border-strong) transparent;
-}
-
-.preview-sentences-stack::-webkit-scrollbar {
-  width: 5px;
-}
-
-.preview-sentences-stack::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.preview-sentences-stack::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
-  transition: background-color 260ms ease;
-}
-
-.preview-sentences-stack.is-expanded.is-scrolling::-webkit-scrollbar-thumb,
-.preview-sentences-stack.is-expanded:hover::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  overscroll-behavior: contain;
+  padding-right: 2px;
 }
 
 .touch-tooltip {
@@ -1656,7 +1657,23 @@ kbd {
 
 @media (max-width: 640px) {
   .app-shell {
-    padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+    max-width: 100%;
+    padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .brand h1 {
+    font-size: 1rem;
+  }
+
+  .header-actions {
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .header-actions .btn-sm {
+    padding: 5px 9px;
+    font-size: 0.78rem;
   }
 
   .rsvp-viewport {
@@ -1738,7 +1755,8 @@ kbd {
 /* Landscape phone / compact tablet orientation safety */
 @media (max-height: 540px) and (orientation: landscape) {
   .app-shell {
-    padding: 8px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+    max-width: 100%;
+    padding: 8px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
     gap: 10px;
   }
 

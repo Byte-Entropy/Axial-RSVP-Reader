@@ -1757,27 +1757,18 @@ export function initApp(doc = document, win = window, options = {}) {
     renderOutlineTray();
   });
 
-  // Auto-fading scrollbar + infinite bidirectional sentence loading when expanded
-  let previewScrollTimer = null;
+  // Infinite bidirectional sentence loading when expanded (no smooth-scroll fight)
   els.previewStack?.addEventListener("scroll", () => {
-    els.previewStack.classList.add("is-scrolling");
-    if (previewScrollTimer !== null) win.clearTimeout(previewScrollTimer);
-    previewScrollTimer = win.setTimeout(() => {
-      els.previewStack?.classList.remove("is-scrolling");
-      previewScrollTimer = null;
-    }, 900);
-
-    if (expandedSentenceContext) {
-      if (els.previewStack.scrollTop < 36) {
-        void loadMoreSentencesUp();
-      }
-      const distBottom =
-        els.previewStack.scrollHeight -
-        els.previewStack.scrollTop -
-        els.previewStack.clientHeight;
-      if (distBottom < 36) {
-        void loadMoreSentencesDown();
-      }
+    if (!expandedSentenceContext) return;
+    if (els.previewStack.scrollTop < 48) {
+      void loadMoreSentencesUp();
+    }
+    const distBottom =
+      els.previewStack.scrollHeight -
+      els.previewStack.scrollTop -
+      els.previewStack.clientHeight;
+    if (distBottom < 48) {
+      void loadMoreSentencesDown();
     }
   }, { passive: true });
 

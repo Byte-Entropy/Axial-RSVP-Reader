@@ -87,6 +87,26 @@ if [ ! -d "gen/android" ]; then
   run_high_priority cargo tauri android init --ci
 fi
 
+echo "==> Syncing Android adaptive launcher icons..."
+cargo tauri icon "$REPO_ROOT/src-tauri/icons/icon.png" >/dev/null 2>&1 || true
+ANDROID_RES="$REPO_ROOT/src-tauri/gen/android/app/src/main/res"
+mkdir -p "$ANDROID_RES/mipmap-anydpi-v26" "$ANDROID_RES/values"
+cat > "$ANDROID_RES/values/ic_launcher_background.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#121212</color>
+</resources>
+EOF
+for name in ic_launcher ic_launcher_round; do
+  cat > "$ANDROID_RES/mipmap-anydpi-v26/${name}.xml" <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
+EOF
+done
+
 echo "==> Building Android ARM64 debug APK (16KB aligned)..."
 run_high_priority cargo tauri android build --apk --debug --target aarch64
 

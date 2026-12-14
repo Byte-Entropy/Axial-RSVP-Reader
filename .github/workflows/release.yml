@@ -77,6 +77,12 @@ jobs:
         working-directory: src-tauri
         run: |
           cargo tauri android init --ci
+          cargo tauri icon icons/icon.png || true
+          mkdir -p gen/android/app/src/main/res/mipmap-anydpi-v26 gen/android/app/src/main/res/values
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#121212</color>\n</resources>\n' > gen/android/app/src/main/res/values/ic_launcher_background.xml
+          for name in ic_launcher ic_launcher_round; do
+            printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n' > "gen/android/app/src/main/res/mipmap-anydpi-v26/${name}.xml"
+          done
           cargo tauri android build --apk --debug --target aarch64
 
       - name: Locate APK
