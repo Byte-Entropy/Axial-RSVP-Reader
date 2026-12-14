@@ -61,6 +61,10 @@ export function initApp(doc = document, win = window, options = {}) {
     summaryLibraryBtn: doc.getElementById("summary-library-btn"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
+    tocModal: doc.getElementById("toc-modal"),
+    tocList: doc.getElementById("toc-list"),
+    tocEmpty: doc.getElementById("toc-empty"),
+    tocCloseBtn: doc.getElementById("toc-close-btn"),
     stepParaBackBtn: doc.getElementById("step-para-back-btn"),
     stepSentBackBtn: doc.getElementById("step-sent-back-btn"),
     stepPrev1Btn: doc.getElementById("step-prev1-btn"),
@@ -84,6 +88,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentTargetWpm = 260;
   let standardWpm = 260;
   let scientificWpm = 260;
+  let currentSectionPath = null;
+  let currentToc = [];
   let orpEnabled = true;
   let currentTheme = "dark";
   let showSpeedChart = true;
@@ -125,6 +131,7 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function updateAmbientContext(sectionPath, currentSentence, showSentencePreview, sentenceTokens = null) {
+    currentSectionPath = sectionPath || null;
     if (els.sectionBreadcrumb) {
       if (sectionPath) {
         els.sectionBreadcrumb.textContent = sectionPath;
@@ -244,7 +251,44 @@ export function initApp(doc = document, win = window, options = {}) {
     els.liveWpmBadge.textContent = `${effectiveWpm} WPM`;
   }
 
+  function openTocModal() {
+    if (!els.tocModal || !els.tocList) return;
+    els.tocList.innerHTML = "";
+    const hasItems = currentToc.length > 0;
+    els.tocEmpty?.classList.toggle("hidden", hasItems);
+    for (const entry of currentToc) {
+      const li = doc.createElement("li");
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className =
+        entry.section_path === currentSectionPath
+          ? "toc-item-btn is-active"
+          : "toc-item-btn";
+      const label = doc.createElement("span");
+      label.textContent = entry.section_path;
+      const pct = doc.createElement("span");
+      pct.className = "toc-percent";
+      pct.textContent = `${entry.percent}%`;
+      btn.appendChild(label);
+      btn.appendChild(pct);
+      btn.addEventListener("click", () => {
+        closeTocModal();
+        void handleJumpToIndex(entry.index);
+      });
+      li.appendChild(btn);
+      els.tocList.appendChild(li);
+    }
+    els.tocModal.classList.remove("hidden");
+  }
+
+  function closeTocModal() {
+    els.tocModal?.classList.add("hidden");
+  }
+
   function applySnapshot(snap) {
+    if (Array.isArray(snap.toc)) {
+      currentToc = snap.toc;
+    }
     setReaderState(snap.state?.kind ?? "idle");
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
@@ -796,6 +840,12 @@ export function initApp(doc = document, win = window, options = {}) {
   els.toggleNoiseFilter?.addEventListener("change", handleModeToggleChange);
   els.togglePhraseChunk?.addEventListener("change", handleModeToggleChange);
   els.toggleSplitLong?.addEventListener("change", handleModeToggleChange);
+  els.sectionBreadcrumb?.addEventListener("click", openTocModal);
+  els.tocCloseBtn?.addEventListener("click", closeTocModal);
+  els.tocModal?.addEventListener("click", (event) => {
+    if (event.target === els.tocModal) closeTocModal();
+  });
+
   els.summaryRestartBtn?.addEventListener("click", () => void handleStart(0));
   els.summaryLibraryBtn?.addEventListener("click", () => void handleStop());
   els.fontScaleSelect?.addEventListener("change", () => {
@@ -812,7 +862,18 @@ export function initApp(doc = document, win = window, options = {}) {
       void handlePauseToggle();
     } else if (event.code === "Escape") {
       event.preventDefault();
-      void handleStop();
+      if (els.tocModal && !els.tocModal.classList.contains("hidden")) {
+        closeTocModal();
+      } else {
+        void handleStop();
+      }
+    } else if (event.key === "g" || event.key === "G") {
+      event.preventDefault();
+      if (els.tocModal && !els.tocModal.classList.contains("hidden")) {
+        closeTocModal();
+      } else {
+        openTocModal();
+      }
     } else if (event.code === "ArrowLeft") {
       event.preventDefault();
       if (event.ctrlKey && event.shiftKey) {
