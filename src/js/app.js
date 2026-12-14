@@ -279,8 +279,9 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handlePauseToggle() {
     if (currentStateKind === "playing" || currentStateKind === "countdown") {
-      timerGuard.cancel();
+      const token = timerGuard.nextToken();
       const snap = await invoke("pause_session");
+      if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
     } else if (currentStateKind === "paused") {
       const token = timerGuard.nextToken();
@@ -311,9 +312,13 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handleStep(delta) {
     const snap = await invoke("step_word", { delta });
+    if (snap.state?.kind && snap.state.kind !== currentStateKind) {
+      applySnapshot(snap);
+      return;
+    }
     updateProgress(snap.index, snap.total);
     if (snap.state?.kind === "paused" && snap.current_word) {
-      setWordText("", snap.current_word, "");
+      setWordText("", snap.current_word, "", false);
     }
   }
 

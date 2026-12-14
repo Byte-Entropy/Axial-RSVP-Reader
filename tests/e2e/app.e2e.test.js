@@ -161,3 +161,133 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: stepping back from Finished transitions UI to Paused and allows Resume", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-finish-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    doc.getElementById("user-input").value = "Alpha beta";
+    doc.getElementById("wpm-input").value = "1200";
+    doc.getElementById("start-btn").click();
+
+    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Finished", 3000);
+
+    // Step back from Finished -> must transition UI to Paused with Resume button
+    doc.getElementById("step-back-btn").click();
+    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Paused");
+    assert.equal(doc.getElementById("pause-btn").textContent, "Resume");
+
+    // Clicking Resume must resume reading and finish again
+    doc.getElementById("pause-btn").click();
+    await waitFor(() => doc.getElementById("pause-btn").textContent === "Pause");
+    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Finished", 3000);
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("E2E: stopping while pause_session is in flight does not overwrite Idle back to Paused", async () => {
+  let resolvePause;
+  const delayedPause = new Promise((r) => {
+    resolvePause = r;
+  });
+
+  setTransport(async (cmd) => {
+    if (cmd === "load_config") {
+      return {
+        preferences: { wpm: 300, orp_enabled: true, soft_start_enabled: false, punctuation_pacing_enabled: false, soft_start_words: 15 },
+        history: [],
+      };
+    }
+    if (cmd === "save_preferences") return {};
+    if (cmd === "start_session") {
+      return {
+        state: { kind: "playing" },
+        index: 0,
+        total: 5,
+        target_wpm: 300,
+        effective_wpm: 300,
+        current_word: "Hello",
+        speed_samples: [],
+      };
+    }
+    if (cmd === "next_word") {
+      return {
+        word: "Hello",
+        left: "H",
+        focal: "e",
+        right: "llo",
+        index: 0,
+        total: 5,
+        effective_wpm: 300,
+        delay_ms: 500,
+        state: { kind: "playing" },
+      };
+    }
+    if (cmd === "pause_session") {
+      await delayedPause;
+      return {
+        state: { kind: "paused" },
+        index: 1,
+        total: 5,
+        target_wpm: 300,
+        effective_wpm: 300,
+        current_word: "world",
+        speed_samples: [],
+      };
+    }
+    if (cmd === "stop_session") {
+      return {
+        state: { kind: "idle" },
+        index: 1,
+        total: 5,
+        target_wpm: 300,
+        effective_wpm: 300,
+        current_word: "world",
+        speed_samples: [],
+      };
+    }
+    return {};
+  });
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    doc.getElementById("user-input").value = "Hello world test";
+    doc.getElementById("start-btn").click();
+    await waitFor(() => doc.getElementById("reader-screen").classList.contains("active"));
+
+    // Click Pause (in-flight), then immediately click Stop
+    doc.getElementById("pause-btn").click();
+    doc.getElementById("stop-btn").click();
+    await waitFor(() => doc.getElementById("settings-screen").classList.contains("active"));
+
+    // Now the delayed pause_session resolves — header status must NOT flip back to "Paused"
+    resolvePause();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.notEqual(doc.getElementById("header-status").textContent, "Paused");
+  } finally {
+    app.destroy();
+    win.close();
+  }
+});

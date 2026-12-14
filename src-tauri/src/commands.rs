@@ -45,7 +45,7 @@ pub fn delete_history_item(
     lock_service(&state)?.delete_history_item(&id)
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 pub fn start_session(
     state: State<'_, AppState>,
     text: String,
