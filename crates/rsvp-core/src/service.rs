@@ -7,7 +7,7 @@ use crate::pacer::PacingConfig;
 use crate::remote::{fetch_source, RemoteResult};
 use crate::scientific::ScientificConfig;
 use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
-use crate::storage::{AppConfig, HistoryEntry, Storage, UserPreferences};
+use crate::storage::{AppConfig, BookmarkEntry, HistoryEntry, Storage, UserPreferences};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoadedHistoryText {
@@ -166,5 +166,34 @@ impl AppService {
 
     pub fn fetch_source(&self, input: &str) -> Result<RemoteResult, String> {
         fetch_source(input)
+    }
+
+    pub fn bookmark_current(&self) -> Result<Vec<BookmarkEntry>, String> {
+        let raw = self.session.raw_text();
+        if raw.trim().is_empty() {
+            return Err("No active document to bookmark".to_string());
+        }
+        let doc_id = Storage::hash_text(raw);
+        let snap = self.session.snapshot();
+        let sentence = snap
+            .current_sentence
+            .or(snap.current_word)
+            .unwrap_or_default();
+        self.storage
+            .add_bookmark(&doc_id, snap.index, &sentence, snap.section_path)
+    }
+
+    pub fn get_bookmarks(&self) -> Vec<BookmarkEntry> {
+        let raw = self.session.raw_text();
+        if raw.trim().is_empty() {
+            return Vec::new();
+        }
+        let doc_id = Storage::hash_text(raw);
+        self.storage.get_bookmarks(&doc_id)
+    }
+
+    pub fn delete_bookmark(&self, id: &str) -> Result<Vec<BookmarkEntry>, String> {
+        let doc_id = Storage::hash_text(self.session.raw_text());
+        self.storage.delete_bookmark(&doc_id, id)
     }
 }

@@ -600,7 +600,8 @@ body.theatre-active .reader-stage {
 /* Dim peripheral chrome smoothly during Theatre Mode; brighten on hover/focus */
 body.theatre-active .top-bar,
 body.theatre-active .reader-controls,
-body.theatre-active .speed-chart-card {
+body.theatre-active .speed-chart-card,
+body.theatre-active .bookmarks-card {
   opacity: 0.22;
   filter: brightness(0.75);
 }
@@ -610,7 +611,9 @@ body.theatre-active .top-bar:focus-within,
 body.theatre-active .reader-controls:hover,
 body.theatre-active .reader-controls:focus-within,
 body.theatre-active .speed-chart-card:hover,
-body.theatre-active .speed-chart-card:focus-within {
+body.theatre-active .speed-chart-card:focus-within,
+body.theatre-active .bookmarks-card:hover,
+body.theatre-active .bookmarks-card:focus-within {
   opacity: 0.96;
   filter: none;
 }

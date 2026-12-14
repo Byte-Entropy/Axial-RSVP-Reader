@@ -96,12 +96,24 @@ pub struct HistoryEntry {
     pub timestamp: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookmarkEntry {
+    pub id: String,
+    pub doc_id: String,
+    pub index: usize,
+    pub sentence: String,
+    pub section_path: Option<String>,
+    pub timestamp: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
     pub preferences: UserPreferences,
     #[serde(default)]
     pub history: Vec<HistoryEntry>,
+    #[serde(default)]
+    pub bookmarks: Vec<BookmarkEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -258,5 +270,58 @@ impl Storage {
             self.write_config_atomic(&cfg)?;
         }
         Ok(cfg)
+    }
+
+    pub fn add_bookmark(
+        &self,
+        doc_id: &str,
+        index: usize,
+        sentence: &str,
+        section_path: Option<String>,
+    ) -> Result<Vec<BookmarkEntry>, String> {
+        let trimmed = sentence.trim();
+        if trimmed.is_empty() {
+            return Err("Cannot bookmark an empty sentence".to_string());
+        }
+        let mut cfg = self.load_config();
+        let ts = Self::now_secs();
+        let bm_id = Self::hash_text(&format!("{doc_id}:{index}:{trimmed}"));
+        cfg.bookmarks.retain(|b| b.id != bm_id);
+        cfg.bookmarks.insert(
+            0,
+            BookmarkEntry {
+                id: bm_id,
+                doc_id: doc_id.to_string(),
+                index,
+                sentence: trimmed.to_string(),
+                section_path,
+                timestamp: ts,
+            },
+        );
+        self.write_config_atomic(&cfg)?;
+        Ok(cfg
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.doc_id == doc_id)
+            .collect())
+    }
+
+    pub fn get_bookmarks(&self, doc_id: &str) -> Vec<BookmarkEntry> {
+        self.load_config()
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.doc_id == doc_id)
+            .collect()
+    }
+
+    pub fn delete_bookmark(&self, doc_id: &str, id: &str) -> Result<Vec<BookmarkEntry>, String> {
+        let mut cfg = self.load_config();
+        cfg.bookmarks.retain(|b| b.id != id);
+        self.write_config_atomic(&cfg)?;
+        Ok(cfg
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.doc_id == doc_id)
+            .collect())
     }
 }

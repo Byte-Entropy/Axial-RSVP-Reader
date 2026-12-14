@@ -4,7 +4,7 @@ use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
 use rsvp_core::service::{AppService, LoadedHistoryText};
 use rsvp_core::session::{SessionSnapshot, WordFrame};
-use rsvp_core::storage::{AppConfig, UserPreferences};
+use rsvp_core::storage::{AppConfig, BookmarkEntry, UserPreferences};
 use tauri::State;
 
 pub struct AppState(pub Mutex<AppService>);
@@ -127,4 +127,22 @@ pub async fn fetch_source(input: String) -> Result<RemoteResult, String> {
     tauri::async_runtime::spawn_blocking(move || rsvp_core::remote::fetch_source(&input))
         .await
         .map_err(|e| format!("Background network fetch failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn bookmark_current(state: State<'_, AppState>) -> Result<Vec<BookmarkEntry>, String> {
+    lock_service(&state)?.bookmark_current()
+}
+
+#[tauri::command]
+pub fn get_bookmarks(state: State<'_, AppState>) -> Result<Vec<BookmarkEntry>, String> {
+    Ok(lock_service(&state)?.get_bookmarks())
+}
+
+#[tauri::command]
+pub fn delete_bookmark(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Vec<BookmarkEntry>, String> {
+    lock_service(&state)?.delete_bookmark(&id)
 }

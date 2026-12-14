@@ -88,6 +88,18 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let res = service.fetch_source(input)?;
             Ok(serde_json::to_value(res).unwrap())
         }
+        "bookmark_current" => {
+            let list = service.bookmark_current()?;
+            Ok(serde_json::to_value(list).unwrap())
+        }
+        "get_bookmarks" => Ok(serde_json::to_value(service.get_bookmarks()).unwrap()),
+        "delete_bookmark" => {
+            let id = req.args["id"]
+                .as_str()
+                .ok_or_else(|| "missing id".to_string())?;
+            let list = service.delete_bookmark(id)?;
+            Ok(serde_json::to_value(list).unwrap())
+        }
         other => Err(format!("unknown command: {other}")),
     }
 }
