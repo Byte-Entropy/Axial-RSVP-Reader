@@ -33,6 +33,10 @@ pub struct Token {
     pub kind: TokenKind,
     pub card_title: Option<String>,
     pub card_body: Option<String>,
+    #[serde(default)]
+    pub joined_next: bool,
+    #[serde(default)]
+    pub soft_hyphen_split: bool,
 }
 
 const STOP_WORDS: &[&str] = &[
@@ -92,6 +96,57 @@ fn extract_key_terms(words: &[String], max_terms: usize) -> Vec<String> {
     let mut ranked: Vec<(String, usize)> = counts.into_iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.len().cmp(&a.0.len())).then_with(|| a.0.cmp(&b.0)));
     ranked.into_iter().take(max_terms).map(|(w, _)| w).collect()
+}
+
+enum InlineSegment<'a> {
+    Prose(&'a str),
+    Math(&'a str),
+}
+
+/// Splits a prose line around embedded `$$...$$` or `\[...\]` display math spans.
+fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
+    let mut segments = Vec::new();
+    let mut rest = line;
+
+    while !rest.is_empty() {
+        let next_dollar = rest.find("$$");
+        let next_bracket = rest.find("\\[");
+
+        let next_open = match (next_dollar, next_bracket) {
+            (Some(a), Some(b)) => {
+                if a <= b {
+                    Some((a, "$$", "$$"))
+                } else {
+                    Some((b, "\\[", "\\]"))
+                }
+            }
+            (Some(a), None) => Some((a, "$$", "$$")),
+            (None, Some(b)) => Some((b, "\\[", "\\]")),
+            (None, None) => None,
+        };
+
+        let Some((open_pos, open_delim, close_delim)) = next_open else {
+            segments.push(InlineSegment::Prose(rest));
+            break;
+        };
+
+        let after_open = &rest[open_pos + open_delim.len()..];
+        let Some(close_rel) = after_open.find(close_delim) else {
+            segments.push(InlineSegment::Prose(rest));
+            break;
+        };
+
+        if open_pos > 0 {
+            segments.push(InlineSegment::Prose(&rest[..open_pos]));
+        }
+        let math_body = after_open[..close_rel].trim();
+        if !math_body.is_empty() {
+            segments.push(InlineSegment::Math(math_body));
+        }
+        rest = &after_open[close_rel + close_delim.len()..];
+    }
+
+    segments
 }
 
 fn current_section_path(stack: &[(usize, String)]) -> Option<String> {
@@ -190,6 +245,8 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                     kind: TokenKind::MathCard,
                     card_title: Some("Math Block".to_string()),
                     card_body: Some(body),
+                    joined_next: false,
+                    soft_hyphen_split: false,
                 });
                 sentence_idx += 1;
                 sentence_has_tokens = false;
@@ -214,6 +271,8 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                 kind: TokenKind::TableCard,
                 card_title: Some(format!("Table ({} rows)", rows.len().saturating_sub(1))),
                 card_body: Some(rows.join("\n")),
+                joined_next: false,
+                soft_hyphen_split: false,
             });
             sentence_idx += 1;
             sentence_has_tokens = false;
@@ -249,6 +308,8 @@ pub fn tokenize(text: &str) -> Vec<Token> {
                     kind: TokenKind::SectionCheckpoint,
                     card_title: Some(format!("Section Complete: {completed_path}")),
                     card_body: Some(recap),
+                    joined_next: false,
+                    soft_hyphen_split: false,
                 });
                 sentence_idx += 1;
                 paragraph_idx += 1;
@@ -263,27 +324,50 @@ pub fn tokenize(text: &str) -> Vec<Token> {
             continue;
         }
 
-        // 4. Normal prose line
+        // 4. Normal prose line (with inline $$...$$ / \[...\] math extraction)
         let section_path = current_section_path(&heading_stack);
         in_paragraph = true;
-        for raw in trimmed.split_whitespace() {
-            let punctuation = classify_punctuation(raw);
-            section_words.push(raw.to_string());
-            tokens.push(Token {
-                text: raw.to_string(),
-                punctuation,
-                char_len: raw.chars().count(),
-                sentence_idx,
-                paragraph_idx,
-                section_path: section_path.clone(),
-                kind: TokenKind::Word,
-                card_title: None,
-                card_body: None,
-            });
-            sentence_has_tokens = true;
-            if punctuation == PunctuationKind::SentenceEnd {
-                sentence_idx += 1;
-                sentence_has_tokens = false;
+        for seg in split_inline_math_segments(trimmed) {
+            match seg {
+                InlineSegment::Math(math_body) => {
+                    tokens.push(Token {
+                        text: "[Math]".to_string(),
+                        punctuation: PunctuationKind::None,
+                        char_len: 6,
+                        sentence_idx,
+                        paragraph_idx,
+                        section_path: section_path.clone(),
+                        kind: TokenKind::MathCard,
+                        card_title: Some("Math Block".to_string()),
+                        card_body: Some(math_body.to_string()),
+                        joined_next: false,
+                        soft_hyphen_split: false,
+                    });
+                }
+                InlineSegment::Prose(prose) => {
+                    for raw in prose.split_whitespace() {
+                        let punctuation = classify_punctuation(raw);
+                        section_words.push(raw.to_string());
+                        tokens.push(Token {
+                            text: raw.to_string(),
+                            punctuation,
+                            char_len: raw.chars().count(),
+                            sentence_idx,
+                            paragraph_idx,
+                            section_path: section_path.clone(),
+                            kind: TokenKind::Word,
+                            card_title: None,
+                            card_body: None,
+                            joined_next: false,
+                            soft_hyphen_split: false,
+                        });
+                        sentence_has_tokens = true;
+                        if punctuation == PunctuationKind::SentenceEnd {
+                            sentence_idx += 1;
+                            sentence_has_tokens = false;
+                        }
+                    }
+                }
             }
         }
         i += 1;
