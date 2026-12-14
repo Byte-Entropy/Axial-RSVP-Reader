@@ -77,7 +77,7 @@ fn sentence_preview_rejoins_soft_split_and_hyphenated_words_without_spaces() {
 }
 
 #[test]
-fn paused_snapshot_preserves_orp_split_parts() {
+fn paused_snapshot_freezes_exact_displayed_word_with_orp_split() {
     let mut session = ReaderSession::new();
     session.configure(Default::default(), true);
     session.start("Reading smoothly works.", 300, 0).unwrap();
@@ -85,13 +85,38 @@ fn paused_snapshot_preserves_orp_split_parts() {
     session.tick_countdown();
     session.tick_countdown();
 
-    let _f0 = session.next_word().unwrap();
+    // Word 0 ("Reading") is currently on screen
+    let f0 = session.next_word().unwrap();
+    assert_eq!(f0.word, "Reading");
+
+    // Pausing freezes the EXACT word on screen ("Reading"), NOT the next word ("smoothly")
     let paused = session.pause();
     assert_eq!(paused.state, ReaderState::Paused);
-    assert_eq!(paused.current_word.as_deref(), Some("smoothly"));
-    assert_eq!(paused.current_left, "sm");
-    assert_eq!(paused.current_focal, "o");
-    assert_eq!(paused.current_right, "othly");
+    assert_eq!(paused.current_word.as_deref(), Some("Reading"));
+    assert_eq!(paused.current_left, "Re");
+    assert_eq!(paused.current_focal, "a");
+    assert_eq!(paused.current_right, "ding");
+
+    // Resuming continues cleanly at "smoothly" without repeating "Reading"
+    session.resume();
+    let f1 = session.next_word().unwrap();
+    assert_eq!(f1.word, "smoothly");
+}
+
+#[test]
+fn tauri_ingest_and_fetch_commands_are_async_spawn_blocking() {
+    let commands_rs = std::fs::read_to_string(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("src-tauri/src/commands.rs"),
+    )
+    .unwrap();
+    assert!(commands_rs.contains("pub async fn ingest_file"));
+    assert!(commands_rs.contains("pub async fn fetch_source"));
+    assert!(commands_rs.contains("spawn_blocking"));
 }
 
 #[test]

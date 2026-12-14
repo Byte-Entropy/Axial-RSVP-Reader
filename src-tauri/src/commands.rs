@@ -108,15 +108,18 @@ pub fn get_snapshot(state: State<'_, AppState>) -> Result<SessionSnapshot, Strin
 }
 
 #[tauri::command]
-pub fn ingest_file(
-    state: State<'_, AppState>,
+pub async fn ingest_file(
     filename: String,
     bytes: Vec<u8>,
 ) -> Result<ParsedDocument, String> {
-    lock_service(&state)?.ingest_file(&filename, &bytes)
+    tauri::async_runtime::spawn_blocking(move || rsvp_core::ingest::parse_file(&filename, &bytes))
+        .await
+        .map_err(|e| format!("Background file parsing failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn fetch_source(state: State<'_, AppState>, input: String) -> Result<RemoteResult, String> {
-    lock_service(&state)?.fetch_source(&input)
+pub async fn fetch_source(input: String) -> Result<RemoteResult, String> {
+    tauri::async_runtime::spawn_blocking(move || rsvp_core::remote::fetch_source(&input))
+        .await
+        .map_err(|e| format!("Background network fetch failed: {e}"))?
 }

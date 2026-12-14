@@ -65,6 +65,7 @@ pub struct ReaderSession {
     raw_text: String,
     tokens: Vec<Token>,
     index: usize,
+    displayed_index: Option<usize>,
     target_wpm: u32,
     effective_wpm: u32,
     state: ReaderState,
@@ -89,6 +90,7 @@ impl ReaderSession {
             raw_text: String::new(),
             tokens: Vec::new(),
             index: 0,
+            displayed_index: None,
             target_wpm: DEFAULT_WPM,
             effective_wpm: DEFAULT_WPM,
             state: ReaderState::Idle,
@@ -193,6 +195,7 @@ impl ReaderSession {
         self.raw_text = text.to_string();
         self.tokens = tokens;
         self.index = safe_index;
+        self.displayed_index = None;
         self.target_wpm = clamped_wpm;
         self.effective_wpm = clamped_wpm;
         self.state = ReaderState::Countdown {
@@ -258,6 +261,7 @@ impl ReaderSession {
             word_index: current_idx,
             wpm: eff_wpm,
         });
+        self.displayed_index = Some(current_idx);
         self.index += 1;
 
         // Auto-pause on MathCard, TableCard, or SectionCheckpoint so the user can inspect at their own pace
@@ -341,6 +345,7 @@ impl ReaderSession {
         let max_idx = self.tokens.len().saturating_sub(1) as isize;
         let next = (self.index as isize + delta).clamp(0, max_idx) as usize;
         self.index = next;
+        self.displayed_index = Some(next);
         if delta < 0 {
             self.trigger_speed_dip_recovery();
         }
@@ -384,6 +389,7 @@ impl ReaderSession {
         };
 
         self.index = target_idx;
+        self.displayed_index = Some(target_idx);
         if delta < 0 {
             self.trigger_speed_dip_recovery();
         }
@@ -426,6 +432,7 @@ impl ReaderSession {
         };
 
         self.index = target_idx;
+        self.displayed_index = Some(target_idx);
         if delta < 0 {
             self.trigger_speed_dip_recovery();
         }
@@ -436,10 +443,14 @@ impl ReaderSession {
     }
 
     pub fn snapshot(&self) -> SessionSnapshot {
-        let lookup_idx = if self.index < self.tokens.len() {
+        let lookup_idx = if self.tokens.is_empty() {
+            0
+        } else if let Some(disp) = self.displayed_index {
+            disp.min(self.tokens.len() - 1)
+        } else if self.index < self.tokens.len() {
             self.index
         } else {
-            self.tokens.len().saturating_sub(1)
+            self.tokens.len() - 1
         };
         let current_tok = self.tokens.get(lookup_idx);
         let current_word = current_tok.map(|t| t.text.clone());
