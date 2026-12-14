@@ -48,5 +48,14 @@ test("renderSpeedChart draws target line and speed polyline into SVG", () => {
   assert.ok(polyline, "expected speed polyline");
   assert.ok(targetLine, "expected target WPM guide line");
   assert.ok(polyline.getAttribute("points").length > 0);
+
+  // Re-rendering updates in-place (reusing the same DOM node) and caps sliding window at 200
+  const manySamples = Array.from({ length: 350 }, (_, i) => ({
+    word_index: i,
+    wpm: 250 + (i % 100),
+  }));
+  renderSpeedChart(svg, manySamples, 450);
+  assert.equal(svg.querySelector("polyline.speed-line"), polyline);
+  assert.equal(polyline.getAttribute("points").split(" ").length, 200);
   win.close();
 });

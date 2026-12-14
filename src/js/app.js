@@ -38,6 +38,8 @@ export function initApp(doc = document, win = window, options = {}) {
     toggleNoiseFilter: doc.getElementById("toggle-noise-filter"),
     togglePhraseChunk: doc.getElementById("toggle-phrase-chunk"),
     toggleSplitLong: doc.getElementById("toggle-split-long"),
+    fontScaleSelect: doc.getElementById("font-scale-select"),
+    countdownSelect: doc.getElementById("countdown-select"),
     historyList: doc.getElementById("history-list"),
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
@@ -93,6 +95,12 @@ export function initApp(doc = document, win = window, options = {}) {
       els.toggleChartBtn.textContent = showSpeedChart ? "Hide Graph" : "Show Graph";
       els.toggleChartBtn.setAttribute("aria-expanded", String(showSpeedChart));
     }
+  }
+
+  function applyFontScale(scale) {
+    const safe = ["compact", "default", "large", "xlarge"].includes(scale) ? scale : "default";
+    doc.documentElement.setAttribute("data-font-scale", safe);
+    if (els.fontScaleSelect) els.fontScaleSelect.value = safe;
   }
 
   function setTheatreMode(active) {
@@ -236,6 +244,8 @@ export function initApp(doc = document, win = window, options = {}) {
       filter_academic_noise: Boolean(els.toggleNoiseFilter?.checked ?? false),
       phrase_chunking_enabled: Boolean(els.togglePhraseChunk?.checked ?? false),
       split_long_words_enabled: Boolean(els.toggleSplitLong?.checked ?? false),
+      font_scale: els.fontScaleSelect?.value ?? "default",
+      countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
     };
   }
 
@@ -259,6 +269,10 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.toggleNoiseFilter) els.toggleNoiseFilter.checked = prefs.filter_academic_noise ?? false;
     if (els.togglePhraseChunk) els.togglePhraseChunk.checked = prefs.phrase_chunking_enabled ?? false;
     if (els.toggleSplitLong) els.toggleSplitLong.checked = prefs.split_long_words_enabled ?? false;
+    applyFontScale(prefs.font_scale ?? "default");
+    if (els.countdownSelect) {
+      els.countdownSelect.value = String(prefs.countdown_seconds ?? 3);
+    }
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
     return cfg;
@@ -334,6 +348,9 @@ export function initApp(doc = document, win = window, options = {}) {
     updateAmbientContext(frame.section_path, frame.current_sentence, currentStateKind === "paused");
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
+    if (speedSamples.length >= 200) {
+      speedSamples.shift();
+    }
     speedSamples.push({ word_index: frame.index, wpm: frame.effective_wpm });
     updateChart();
 
@@ -651,6 +668,11 @@ export function initApp(doc = document, win = window, options = {}) {
   els.toggleNoiseFilter?.addEventListener("change", () => void persistPreferences());
   els.togglePhraseChunk?.addEventListener("change", () => void persistPreferences());
   els.toggleSplitLong?.addEventListener("change", () => void persistPreferences());
+  els.fontScaleSelect?.addEventListener("change", () => {
+    applyFontScale(els.fontScaleSelect.value);
+    void persistPreferences();
+  });
+  els.countdownSelect?.addEventListener("change", () => void persistPreferences());
 
   doc.addEventListener("keydown", (event) => {
     if (!els.readerScreen.classList.contains("active")) return;

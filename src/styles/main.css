@@ -360,12 +360,73 @@ body.theatre-active .theatre-vignette {
   color: var(--text-muted);
 }
 
+.settings-drawer {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+}
+
+.settings-drawer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  user-select: none;
+  padding: 4px 2px;
+}
+
+.settings-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-drawer[open] .drawer-chevron {
+  transform: rotate(180deg);
+}
+
+.drawer-chevron {
+  transition: transform 150ms ease;
+}
+
+.settings-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+}
+
 .toggles-row {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
+}
+
+.prefs-select-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+.pref-select-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.select-input {
+  background: var(--bg-surface-recessed);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 0.86rem;
+  font-family: var(--font-sans);
+  cursor: pointer;
 }
 
 .toggle-chip {
@@ -660,11 +721,23 @@ body.theatre-active .shortcuts-hint {
   align-items: baseline;
   justify-content: center;
   font-family: var(--font-reader);
-  font-size: clamp(2.1rem, 6vw, 3.8rem);
+  font-size: var(--reader-font-size, clamp(2.1rem, 6vw, 3.8rem));
   font-weight: 600;
   letter-spacing: 0.01em;
   user-select: none;
   white-space: pre;
+}
+
+[data-font-scale="compact"] {
+  --reader-font-size: clamp(1.65rem, 4.5vw, 2.8rem);
+}
+
+[data-font-scale="large"] {
+  --reader-font-size: clamp(2.6rem, 7vw, 4.5rem);
+}
+
+[data-font-scale="xlarge"] {
+  --reader-font-size: clamp(3.1rem, 8.5vw, 5.4rem);
 }
 
 .word-display.orp-mode {
