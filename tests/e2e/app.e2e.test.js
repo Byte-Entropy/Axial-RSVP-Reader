@@ -94,10 +94,10 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     const stopBtn = doc.getElementById("stop-btn");
     const readerSlider = doc.getElementById("reader-wpm-slider");
     const readerWpmValue = doc.getElementById("reader-wpm-value");
-    const readerStateLabel = doc.getElementById("reader-state-label");
     const settingsScreen = doc.getElementById("settings-screen");
     const readerScreen = doc.getElementById("reader-screen");
     const wordFocal = doc.getElementById("word-focal");
+    const getState = () => readerScreen.getAttribute("data-state");
 
     // 1. Empty text shows validation error and stays on settings screen
     userInput.value = "   ";
@@ -115,7 +115,7 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     assert.equal(readerWpmValue.textContent, "600 WPM");
 
     // Wait for countdown to finish and at least one word to render with ORP anchoring
-    await waitFor(() => readerStateLabel.textContent === "Reading");
+    await waitFor(() => getState() === "playing");
     await waitFor(() => doc.getElementById("word-display").classList.contains("orp-mode"));
     assert.equal(doc.getElementById("word-focal").textContent.length, 1);
 
@@ -124,10 +124,22 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     const liveBadge = doc.getElementById("live-wpm-badge").textContent;
     assert.ok(liveBadge.endsWith("WPM"));
 
-    // 3. Pause updates button text to Resume (fixing legacy Kivy bug)
+    // 3. Pause updates button text to Resume (fixing legacy Kivy bug) and renders clickable preview words
     pauseBtn.click();
-    await waitFor(() => readerStateLabel.textContent === "Paused");
+    await waitFor(() => getState() === "paused");
     assert.equal(pauseBtn.textContent, "Resume");
+    const previewBtns = doc.querySelectorAll("#paused-sentence-preview .preview-word");
+    assert.ok(previewBtns.length >= 2, "expected clickable words in paused preview");
+
+    // Clicking a word in the paused preview jumps directly to that word with ORP active
+    const targetWordBtn = previewBtns[previewBtns.length - 1];
+    const targetWordText = targetWordBtn.textContent;
+    targetWordBtn.click();
+    await waitFor(() => {
+      const cur = doc.querySelector("#paused-sentence-preview .preview-word.is-current");
+      return cur && cur.textContent === targetWordText;
+    });
+    assert.ok(doc.getElementById("word-display").classList.contains("orp-mode"));
 
     const wordWhenPaused = wordFocal.textContent;
 
@@ -136,12 +148,12 @@ test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
     readerSlider.dispatchEvent(new win.Event("input"));
     await waitFor(() => readerWpmValue.textContent === "750 WPM");
     await new Promise((r) => setTimeout(r, 150));
-    assert.equal(readerStateLabel.textContent, "Paused");
+    assert.equal(getState(), "paused");
     assert.equal(wordFocal.textContent, wordWhenPaused);
 
     // 5. Resume updates button text back to Pause
     pauseBtn.click();
-    await waitFor(() => readerStateLabel.textContent === "Reading");
+    await waitFor(() => getState() === "playing");
     assert.equal(pauseBtn.textContent, "Pause");
 
     // 6. Stop returns to settings and persists history entry
@@ -181,17 +193,17 @@ test("E2E: stepping back from Finished transitions UI to Paused and allows Resum
     doc.getElementById("wpm-input").value = "1200";
     doc.getElementById("start-btn").click();
 
-    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Finished", 3000);
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "finished", 3000);
 
     // Step back from Finished -> must transition UI to Paused with Resume button
     doc.getElementById("step-back-btn").click();
-    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Paused");
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "paused");
     assert.equal(doc.getElementById("pause-btn").textContent, "Resume");
 
     // Clicking Resume must resume reading and finish again
     doc.getElementById("pause-btn").click();
     await waitFor(() => doc.getElementById("pause-btn").textContent === "Pause");
-    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Finished", 3000);
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "finished", 3000);
   } finally {
     app.destroy();
     bridge.close();
@@ -282,10 +294,10 @@ test("E2E: stopping while pause_session is in flight does not overwrite Idle bac
     doc.getElementById("stop-btn").click();
     await waitFor(() => doc.getElementById("settings-screen").classList.contains("active"));
 
-    // Now the delayed pause_session resolves — header status must NOT flip back to "Paused"
+    // Now the delayed pause_session resolves — reader state must NOT flip back to "paused"
     resolvePause();
     await new Promise((r) => setTimeout(r, 30));
-    assert.notEqual(doc.getElementById("header-status").textContent, "Paused");
+    assert.notEqual(doc.getElementById("reader-screen").getAttribute("data-state"), "paused");
   } finally {
     app.destroy();
     win.close();
@@ -329,11 +341,11 @@ test("E2E: theme toggle, graph hide/show, and theatre mode activation/deactivati
     doc.getElementById("wpm-input").value = "500";
     doc.getElementById("start-btn").click();
 
-    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Reading");
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "playing");
     assert.ok(doc.body.classList.contains("theatre-active"), "expected theatre-active while live");
 
     doc.getElementById("pause-btn").click();
-    await waitFor(() => doc.getElementById("reader-state-label").textContent === "Paused");
+    await waitFor(() => doc.getElementById("reader-screen").getAttribute("data-state") === "paused");
     assert.ok(!doc.body.classList.contains("theatre-active"), "expected theatre-active off when paused");
 
     // 4. Verify persisted theme & show_speed_chart in real Rust storage

@@ -10,7 +10,6 @@ export function initApp(doc = document, win = window, options = {}) {
   );
 
   const els = {
-    headerStatus: doc.getElementById("header-status"),
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     settingsScreen: doc.getElementById("settings-screen"),
     readerScreen: doc.getElementById("reader-screen"),
@@ -44,6 +43,7 @@ export function initApp(doc = document, win = window, options = {}) {
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
     progressLabel: doc.getElementById("progress-label"),
+    progressTrack: doc.getElementById("progress-track"),
     progressBar: doc.getElementById("progress-bar"),
     liveWpmBadge: doc.getElementById("live-wpm-badge"),
     wordDisplay: doc.getElementById("word-display"),
@@ -55,12 +55,15 @@ export function initApp(doc = document, win = window, options = {}) {
     quarantineBody: doc.getElementById("quarantine-body"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
-    readerStateLabel: doc.getElementById("reader-state-label"),
+    stepParaBackBtn: doc.getElementById("step-para-back-btn"),
     stepSentBackBtn: doc.getElementById("step-sent-back-btn"),
+    stepPrev1Btn: doc.getElementById("step-prev1-btn"),
     stepBackBtn: doc.getElementById("step-back-btn"),
     pauseBtn: doc.getElementById("pause-btn"),
     stepFwdBtn: doc.getElementById("step-fwd-btn"),
+    stepNext1Btn: doc.getElementById("step-next1-btn"),
     stepSentFwdBtn: doc.getElementById("step-sent-fwd-btn"),
+    stepParaFwdBtn: doc.getElementById("step-para-fwd-btn"),
     stopBtn: doc.getElementById("stop-btn"),
     readerWpmSlider: doc.getElementById("reader-wpm-slider"),
     readerWpmValue: doc.getElementById("reader-wpm-value"),
@@ -71,6 +74,7 @@ export function initApp(doc = document, win = window, options = {}) {
   };
 
   let currentStateKind = "idle";
+  let currentTotalTokens = 0;
   let currentTargetWpm = 260;
   let orpEnabled = true;
   let currentTheme = "dark";
@@ -107,7 +111,12 @@ export function initApp(doc = document, win = window, options = {}) {
     doc.body.classList.toggle("theatre-active", Boolean(active));
   }
 
-  function updateAmbientContext(sectionPath, currentSentence, showSentencePreview) {
+  function setReaderState(kind) {
+    currentStateKind = kind;
+    els.readerScreen.setAttribute("data-state", kind);
+  }
+
+  function updateAmbientContext(sectionPath, currentSentence, showSentencePreview, sentenceTokens = null) {
     if (els.sectionBreadcrumb) {
       if (sectionPath) {
         els.sectionBreadcrumb.textContent = sectionPath;
@@ -118,11 +127,22 @@ export function initApp(doc = document, win = window, options = {}) {
       }
     }
     if (els.pausedSentencePreview) {
-      if (showSentencePreview && currentSentence) {
+      els.pausedSentencePreview.innerHTML = "";
+      if (showSentencePreview && Array.isArray(sentenceTokens) && sentenceTokens.length > 0) {
+        for (const tok of sentenceTokens) {
+          const btn = doc.createElement("button");
+          btn.type = "button";
+          btn.className = tok.is_current ? "preview-word is-current" : "preview-word";
+          btn.dataset.index = String(tok.index);
+          btn.textContent = tok.text;
+          btn.addEventListener("click", () => void handleJumpToIndex(tok.index));
+          els.pausedSentencePreview.appendChild(btn);
+        }
+        els.pausedSentencePreview.classList.remove("hidden");
+      } else if (showSentencePreview && currentSentence) {
         els.pausedSentencePreview.textContent = currentSentence;
         els.pausedSentencePreview.classList.remove("hidden");
       } else {
-        els.pausedSentencePreview.textContent = "";
         els.pausedSentencePreview.classList.add("hidden");
       }
     }
@@ -170,9 +190,11 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function updateProgress(index, total) {
+    currentTotalTokens = total || 0;
     const { percent, label } = formatProgress(index, total);
     els.progressLabel.textContent = label;
     els.progressBar.style.width = `${percent}%`;
+    els.progressTrack?.setAttribute("aria-valuenow", String(percent));
   }
 
   function syncWpmUi(targetWpm, effectiveWpm = targetWpm) {
@@ -185,14 +207,15 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function applySnapshot(snap) {
-    currentStateKind = snap.state?.kind ?? "idle";
+    setReaderState(snap.state?.kind ?? "idle");
     updateProgress(snap.index, snap.total);
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
     setTheatreMode(currentStateKind === "playing");
     updateAmbientContext(
       snap.section_path,
       snap.current_sentence,
-      currentStateKind === "paused"
+      currentStateKind === "paused",
+      snap.current_sentence_tokens
     );
     if (Array.isArray(snap.speed_samples)) {
       speedSamples = snap.speed_samples;
@@ -201,17 +224,11 @@ export function initApp(doc = document, win = window, options = {}) {
 
     if (currentStateKind === "countdown") {
       els.pauseBtn.textContent = "Pause";
-      els.readerStateLabel.textContent = "Get ready...";
-      els.headerStatus.textContent = `Starting in ${snap.state.remaining}`;
       setWordText("", `Starting in ${snap.state.remaining}...`, "", false);
     } else if (currentStateKind === "playing") {
       els.pauseBtn.textContent = "Pause";
-      els.readerStateLabel.textContent = "Reading";
-      els.headerStatus.textContent = "Reading";
     } else if (currentStateKind === "paused") {
       els.pauseBtn.textContent = "Resume";
-      els.readerStateLabel.textContent = "Paused";
-      els.headerStatus.textContent = "Paused";
       if (snap.current_word) {
         const left = snap.current_left ?? "";
         const focal = snap.current_focal || snap.current_word;
@@ -222,13 +239,9 @@ export function initApp(doc = document, win = window, options = {}) {
       }
     } else if (currentStateKind === "finished") {
       els.pauseBtn.textContent = "Pause";
-      els.readerStateLabel.textContent = "Finished";
-      els.headerStatus.textContent = "Finished";
       setWordText("", "Done!", "", false);
     } else {
       els.pauseBtn.textContent = "Pause";
-      els.readerStateLabel.textContent = "Ready";
-      els.headerStatus.textContent = "Ready";
     }
   }
 
@@ -343,7 +356,7 @@ export function initApp(doc = document, win = window, options = {}) {
       return;
     }
 
-    currentStateKind = frame.state?.kind ?? "playing";
+    setReaderState(frame.state?.kind ?? "playing");
     setTheatreMode(currentStateKind === "playing");
     updateAmbientContext(frame.section_path, frame.current_sentence, currentStateKind === "paused");
     updateProgress(frame.index + 1, frame.total);
@@ -362,15 +375,12 @@ export function initApp(doc = document, win = window, options = {}) {
     if (isCard && currentStateKind === "paused") {
       timerGuard.cancel();
       els.pauseBtn.textContent = "Resume";
-      els.readerStateLabel.textContent = "Paused";
-      els.headerStatus.textContent = "Paused";
       showQuarantineCard(frame.card_title, frame.card_body);
       return;
     }
 
     const isBadge = frame.kind === "citation_badge";
     setWordText(frame.left, frame.focal, frame.right, orpEnabled && !isBadge, isBadge);
-    els.readerStateLabel.textContent = "Reading";
 
     timerGuard.schedule(token, frame.delay_ms, () => {
       void runPlaybackLoop(token);
@@ -439,7 +449,7 @@ export function initApp(doc = document, win = window, options = {}) {
     timerGuard.cancel();
     setTheatreMode(false);
     await invoke("stop_session");
-    currentStateKind = "idle";
+    setReaderState("idle");
     showScreen("settings");
     await refreshConfig();
   }
@@ -450,6 +460,27 @@ export function initApp(doc = document, win = window, options = {}) {
     // Keep current UI state strictly in sync without altering playing/paused state
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
     updateChart();
+  }
+
+  async function handleJumpToIndex(targetIndex) {
+    const snap = await invoke("jump_to_index", { index: targetIndex });
+    if (snap.state?.kind && snap.state.kind !== currentStateKind) {
+      applySnapshot(snap);
+      return;
+    }
+    updateProgress(snap.index, snap.total);
+    updateAmbientContext(
+      snap.section_path,
+      snap.current_sentence,
+      snap.state?.kind === "paused",
+      snap.current_sentence_tokens
+    );
+    if (snap.state?.kind === "paused" && snap.current_word) {
+      const left = snap.current_left ?? "";
+      const focal = snap.current_focal || snap.current_word;
+      const right = snap.current_right ?? "";
+      setWordText(left, focal, right, orpEnabled);
+    }
   }
 
   async function handleStep(delta, mode = "word") {
@@ -468,7 +499,8 @@ export function initApp(doc = document, win = window, options = {}) {
     updateAmbientContext(
       snap.section_path,
       snap.current_sentence,
-      snap.state?.kind === "paused"
+      snap.state?.kind === "paused",
+      snap.current_sentence_tokens
     );
     if (snap.state?.kind === "paused" && snap.current_word) {
       const left = snap.current_left ?? "";
@@ -518,7 +550,6 @@ export function initApp(doc = document, win = window, options = {}) {
         bytes,
       });
       els.userInput.value = docResult.text;
-      els.headerStatus.textContent = `Loaded ${docResult.format.toUpperCase()}`;
       if (docResult.detected_arxiv_id) {
         showArxivBanner(docResult.detected_arxiv_id);
       }
@@ -543,19 +574,15 @@ export function initApp(doc = document, win = window, options = {}) {
     try {
       showError("");
       if (els.fetchSourceBtn) els.fetchSourceBtn.disabled = true;
-      els.headerStatus.textContent = "Fetching...";
       const result = await invoke("fetch_source", { input: query });
       if (result.kind === "document" && result.doc) {
         els.userInput.value = result.doc.text;
         els.feedQueue?.classList.add("hidden");
-        els.headerStatus.textContent = `Loaded ${result.doc.format.toUpperCase()}`;
       } else if (result.kind === "feed" && Array.isArray(result.items)) {
         renderFeedQueue(result.title, result.items);
-        els.headerStatus.textContent = `Feed (${result.items.length} items)`;
       }
     } catch (err) {
       showError(String(err));
-      els.headerStatus.textContent = "Ready";
     } finally {
       if (els.fetchSourceBtn) els.fetchSourceBtn.disabled = false;
     }
@@ -655,10 +682,23 @@ export function initApp(doc = document, win = window, options = {}) {
   els.startBtn.addEventListener("click", () => void handleStart());
   els.pauseBtn.addEventListener("click", () => void handlePauseToggle());
   els.stopBtn.addEventListener("click", () => void handleStop());
+  els.progressTrack?.addEventListener("click", (event) => {
+    if (currentTotalTokens <= 1) return;
+    const rect = els.progressTrack.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const targetIdx = Math.round(ratio * (currentTotalTokens - 1));
+    void handleJumpToIndex(targetIdx);
+  });
+
+  els.stepParaBackBtn?.addEventListener("click", () => void handleStep(-1, "paragraph"));
   els.stepSentBackBtn?.addEventListener("click", () => void handleStep(-1, "sentence"));
+  els.stepPrev1Btn?.addEventListener("click", () => void handleStep(-1, "word"));
   els.stepBackBtn.addEventListener("click", () => void handleStep(-5, "word"));
   els.stepFwdBtn.addEventListener("click", () => void handleStep(5, "word"));
+  els.stepNext1Btn?.addEventListener("click", () => void handleStep(1, "word"));
   els.stepSentFwdBtn?.addEventListener("click", () => void handleStep(1, "sentence"));
+  els.stepParaFwdBtn?.addEventListener("click", () => void handleStep(1, "paragraph"));
   els.readerWpmSlider.addEventListener("input", () => {
     void handleLiveWpmChange(els.readerWpmSlider.value);
   });
@@ -701,6 +741,12 @@ export function initApp(doc = document, win = window, options = {}) {
       } else {
         void handleStep(5, "word");
       }
+    } else if (event.key === ",") {
+      event.preventDefault();
+      void handleStep(-1, "word");
+    } else if (event.key === ".") {
+      event.preventDefault();
+      void handleStep(1, "word");
     } else if (event.key === "[") {
       event.preventDefault();
       void handleStep(-1, "sentence");

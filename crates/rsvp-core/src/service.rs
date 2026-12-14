@@ -152,6 +152,10 @@ impl AppService {
         self.session.step_paragraph(delta)
     }
 
+    pub fn jump_to_index(&mut self, index: usize) -> SessionSnapshot {
+        self.session.jump_to_index(index)
+    }
+
     pub fn get_snapshot(&self) -> SessionSnapshot {
         self.session.snapshot()
     }

@@ -67,6 +67,10 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let delta = req.args["delta"].as_i64().unwrap_or(0) as isize;
             Ok(serde_json::to_value(service.step_paragraph(delta)).unwrap())
         }
+        "jump_to_index" => {
+            let index = req.args["index"].as_u64().unwrap_or(0) as usize;
+            Ok(serde_json::to_value(service.jump_to_index(index)).unwrap())
+        }
         "get_snapshot" => Ok(serde_json::to_value(service.get_snapshot()).unwrap()),
         "ingest_file" => {
             let filename = req.args["filename"]
