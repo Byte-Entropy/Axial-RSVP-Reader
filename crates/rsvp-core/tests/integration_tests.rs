@@ -167,3 +167,27 @@ fn app_service_end_to_end_persistence_and_resume_flow() {
     assert_eq!(resumed_frame.word, "fox");
     assert_eq!(resumed_frame.index, 3);
 }
+
+#[test]
+fn app_service_persists_lists_and_deletes_quote_bookmarks() {
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+
+    let text = "# Intro\nFirst important insight here. Second sentence follows.";
+    svc.start_session(text, 300, Some(0)).unwrap();
+    svc.tick_countdown();
+    svc.tick_countdown();
+    svc.tick_countdown();
+    svc.next_word();
+
+    let saved = svc.bookmark_current().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].sentence, "First important insight here.");
+    assert_eq!(saved[0].section_path.as_deref(), Some("Intro"));
+
+    let listed = svc.get_bookmarks();
+    assert_eq!(listed.len(), 1);
+
+    let after_del = svc.delete_bookmark(&listed[0].id).unwrap();
+    assert!(after_del.is_empty());
+}

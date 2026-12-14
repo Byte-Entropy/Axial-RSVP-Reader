@@ -214,6 +214,14 @@
               class="section-breadcrumb hidden"
               title="Open Section Outline (G)"
             ></button>
+            <button
+              id="bookmark-btn"
+              type="button"
+              class="btn btn-ghost btn-sm bookmark-trigger"
+              title="Bookmark current sentence (B)"
+            >
+              ☆ Bookmark
+            </button>
           </div>
           <div id="paused-sentence-preview" class="paused-sentence-preview hidden"></div>
         </div>
@@ -314,6 +322,31 @@
             role="img"
             aria-label="Reading speed graph"
           ></svg>
+        </div>
+      </section>
+
+      <section id="bookmarks-card" class="surface-card bookmarks-card" data-panel-id="bookmarks">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <span class="section-label">Bookmarks &amp; Notes</span>
+            <span id="bookmarks-count" class="muted">0 saved</span>
+          </div>
+          <div class="input-actions">
+            <button id="copy-bookmarks-md-btn" type="button" class="btn btn-tonal btn-sm">Copy Markdown</button>
+            <button
+              id="toggle-bookmarks-btn"
+              type="button"
+              class="btn btn-ghost btn-sm"
+              aria-expanded="true"
+              aria-controls="bookmarks-body"
+            >
+              Hide
+            </button>
+          </div>
+        </div>
+        <div id="bookmarks-body" class="bookmarks-body">
+          <ul id="bookmarks-list" class="history-list" aria-live="polite"></ul>
+          <p id="bookmarks-empty" class="empty-state">Press B while reading or paused to save a quote.</p>
         </div>
       </section>
     </main>

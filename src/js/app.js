@@ -60,7 +60,15 @@ export function initApp(doc = document, win = window, options = {}) {
     summaryRestartBtn: doc.getElementById("summary-restart-btn"),
     summaryLibraryBtn: doc.getElementById("summary-library-btn"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
+    bookmarkBtn: doc.getElementById("bookmark-btn"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
+    bookmarksCard: doc.getElementById("bookmarks-card"),
+    bookmarksCount: doc.getElementById("bookmarks-count"),
+    bookmarksBody: doc.getElementById("bookmarks-body"),
+    bookmarksList: doc.getElementById("bookmarks-list"),
+    bookmarksEmpty: doc.getElementById("bookmarks-empty"),
+    copyBookmarksMdBtn: doc.getElementById("copy-bookmarks-md-btn"),
+    toggleBookmarksBtn: doc.getElementById("toggle-bookmarks-btn"),
     tocModal: doc.getElementById("toc-modal"),
     tocList: doc.getElementById("toc-list"),
     tocEmpty: doc.getElementById("toc-empty"),
@@ -90,6 +98,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let scientificWpm = 260;
   let currentSectionPath = null;
   let currentToc = [];
+  let currentBookmarks = [];
+  let showBookmarksBody = true;
   let orpEnabled = true;
   let currentTheme = "dark";
   let showSpeedChart = true;
@@ -249,6 +259,92 @@ export function initApp(doc = document, win = window, options = {}) {
     els.readerWpmSlider.value = String(targetWpm);
     els.readerWpmValue.textContent = `${targetWpm} WPM`;
     els.liveWpmBadge.textContent = `${effectiveWpm} WPM`;
+  }
+
+  function renderBookmarks(list) {
+    currentBookmarks = Array.isArray(list) ? list : [];
+    if (!els.bookmarksList) return;
+    els.bookmarksList.innerHTML = "";
+    if (els.bookmarksCount) {
+      els.bookmarksCount.textContent = `${currentBookmarks.length} saved`;
+    }
+    els.bookmarksEmpty?.classList.toggle("hidden", currentBookmarks.length > 0);
+    for (const bm of currentBookmarks) {
+      const li = doc.createElement("li");
+      li.className = "history-item";
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className = "history-load-btn";
+      const quote = doc.createElement("span");
+      quote.className = "history-snippet";
+      quote.textContent = `"${bm.sentence}"`;
+      const meta = doc.createElement("span");
+      meta.className = "history-meta";
+      meta.textContent = bm.section_path
+        ? `${bm.section_path} · Word ${bm.index}`
+        : `Word ${bm.index}`;
+      btn.appendChild(quote);
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => void handleJumpToIndex(bm.index));
+
+      const delBtn = doc.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-sm";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        const updated = await invoke("delete_bookmark", { id: bm.id });
+        renderBookmarks(updated);
+      });
+
+      li.appendChild(btn);
+      li.appendChild(delBtn);
+      els.bookmarksList.appendChild(li);
+    }
+  }
+
+  async function refreshBookmarks() {
+    try {
+      const list = await invoke("get_bookmarks");
+      renderBookmarks(list);
+    } catch {
+      renderBookmarks([]);
+    }
+  }
+
+  async function handleBookmarkCurrent() {
+    try {
+      const list = await invoke("bookmark_current");
+      renderBookmarks(list);
+      if (els.bookmarkBtn) {
+        els.bookmarkBtn.textContent = "★ Saved";
+        win.setTimeout(() => {
+          if (els.bookmarkBtn) els.bookmarkBtn.textContent = "☆ Bookmark";
+        }, 900);
+      }
+    } catch {
+      // Ignore if no active sentence
+    }
+  }
+
+  async function handleCopyBookmarksMarkdown() {
+    if (!currentBookmarks.length) return;
+    const md = currentBookmarks
+      .map((bm) => {
+        const prefix = bm.section_path ? `**[${bm.section_path}]** ` : "";
+        return `- ${prefix}"${bm.sentence}" *(word ${bm.index})*`;
+      })
+      .join("\n");
+    try {
+      await win.navigator?.clipboard?.writeText(md);
+      if (els.copyBookmarksMdBtn) {
+        els.copyBookmarksMdBtn.textContent = "Copied!";
+        win.setTimeout(() => {
+          if (els.copyBookmarksMdBtn) els.copyBookmarksMdBtn.textContent = "Copy Markdown";
+        }, 1200);
+      }
+    } catch {
+      // Clipboard API unavailable in headless test env
+    }
   }
 
   function openTocModal() {
@@ -511,6 +607,7 @@ export function initApp(doc = document, win = window, options = {}) {
       if (!timerGuard.isCurrent(token)) return;
       showScreen("reader");
       applySnapshot(snap);
+      void refreshBookmarks();
       if (snap.state?.kind === "countdown") {
         scheduleCountdown(token);
       } else if (snap.state?.kind === "playing") {
@@ -840,6 +937,15 @@ export function initApp(doc = document, win = window, options = {}) {
   els.toggleNoiseFilter?.addEventListener("change", handleModeToggleChange);
   els.togglePhraseChunk?.addEventListener("change", handleModeToggleChange);
   els.toggleSplitLong?.addEventListener("change", handleModeToggleChange);
+  els.bookmarkBtn?.addEventListener("click", () => void handleBookmarkCurrent());
+  els.copyBookmarksMdBtn?.addEventListener("click", () => void handleCopyBookmarksMarkdown());
+  els.toggleBookmarksBtn?.addEventListener("click", () => {
+    showBookmarksBody = !showBookmarksBody;
+    els.bookmarksBody?.classList.toggle("hidden", !showBookmarksBody);
+    els.toggleBookmarksBtn.textContent = showBookmarksBody ? "Hide" : "Show";
+    els.toggleBookmarksBtn.setAttribute("aria-expanded", String(showBookmarksBody));
+  });
+
   els.sectionBreadcrumb?.addEventListener("click", openTocModal);
   els.tocCloseBtn?.addEventListener("click", closeTocModal);
   els.tocModal?.addEventListener("click", (event) => {
@@ -867,6 +973,9 @@ export function initApp(doc = document, win = window, options = {}) {
       } else {
         void handleStop();
       }
+    } else if (event.key === "b" || event.key === "B") {
+      event.preventDefault();
+      void handleBookmarkCurrent();
     } else if (event.key === "g" || event.key === "G") {
       event.preventDefault();
       if (els.tocModal && !els.tocModal.classList.contains("hidden")) {

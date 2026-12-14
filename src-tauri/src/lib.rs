@@ -36,6 +36,9 @@ pub fn run() {
             commands::get_snapshot,
             commands::ingest_file,
             commands::fetch_source,
+            commands::bookmark_current,
+            commands::get_bookmarks,
+            commands::delete_bookmark,
         ])
         .run(tauri::generate_context!())
         .expect("error while running UltraSpeedReader");
