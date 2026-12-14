@@ -1,5 +1,6 @@
 use std::sync::Mutex;
 
+use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::service::{AppService, LoadedHistoryText};
 use rsvp_core::session::{SessionSnapshot, WordFrame};
 use rsvp_core::storage::{AppConfig, UserPreferences};
@@ -103,4 +104,13 @@ pub fn step_paragraph(state: State<'_, AppState>, delta: isize) -> Result<Sessio
 #[tauri::command]
 pub fn get_snapshot(state: State<'_, AppState>) -> Result<SessionSnapshot, String> {
     Ok(lock_service(&state)?.get_snapshot())
+}
+
+#[tauri::command]
+pub fn ingest_file(
+    state: State<'_, AppState>,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<ParsedDocument, String> {
+    lock_service(&state)?.ingest_file(&filename, &bytes)
 }

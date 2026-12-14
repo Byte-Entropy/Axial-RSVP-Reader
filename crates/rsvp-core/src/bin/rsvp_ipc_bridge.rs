@@ -68,6 +68,15 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             Ok(serde_json::to_value(service.step_paragraph(delta)).unwrap())
         }
         "get_snapshot" => Ok(serde_json::to_value(service.get_snapshot()).unwrap()),
+        "ingest_file" => {
+            let filename = req.args["filename"]
+                .as_str()
+                .ok_or_else(|| "missing filename".to_string())?;
+            let bytes: Vec<u8> = serde_json::from_value(req.args["bytes"].clone())
+                .map_err(|e| format!("invalid bytes: {e}"))?;
+            let doc = service.ingest_file(filename, &bytes)?;
+            Ok(serde_json::to_value(doc).unwrap())
+        }
         other => Err(format!("unknown command: {other}")),
     }
 }

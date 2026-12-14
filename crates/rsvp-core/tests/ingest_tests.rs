@@ -1,0 +1,170 @@
+use std::io::{Cursor, Write};
+
+use rsvp_core::ingest::{denoise_pdf_text, parse_file};
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+#[test]
+fn parses_markdown_preserving_headings_math_and_tables() {
+    let md = "# Overview\nRead **fast** with [links](https://example.com) and `code`.\n\n$$x = y + 1$$\n\n| A | B |\n| - | - |\n| 1 | 2 |\n";
+    let doc = parse_file("notes.md", md.as_bytes()).unwrap();
+    assert_eq!(doc.format, "markdown");
+    assert!(doc.text.contains("# Overview"));
+    assert!(doc.text.contains("Read fast with links and code."));
+    assert!(doc.text.contains("$$x = y + 1$$"));
+    assert!(doc.text.contains("| 1 | 2 |"));
+}
+
+#[test]
+fn parses_latex_extracting_sections_and_quarantining_equations() {
+    let tex = r#"
+\documentclass{article}
+\title{Fast Reading}
+\begin{document}
+% comment to ignore
+\section{Methods}
+We use \textbf{RSVP} \cite{smith2024} for speed.
+\begin{equation}
+E = mc^2
+\end{equation}
+\subsection{Metrics}
+Accuracy improved.
+\end{document}
+"#;
+    let doc = parse_file("paper.tex", tex.as_bytes()).unwrap();
+    assert_eq!(doc.format, "latex");
+    assert!(doc.text.contains("# Methods"));
+    assert!(doc.text.contains("## Metrics"));
+    assert!(doc.text.contains("We use RSVP [smith2024] for speed."));
+    assert!(doc.text.contains("E = mc^2"));
+    assert!(!doc.text.contains("documentclass"));
+    assert!(!doc.text.contains("comment to ignore"));
+}
+
+#[test]
+fn parses_html_stripping_nav_footer_and_extracting_article() {
+    let html = r#"
+<html><head><title>Web Article</title><style>body{color:red}</style></head>
+<body>
+  <nav>Home About Pricing</nav>
+  <article>
+    <h1>Deep Focus</h1>
+    <p>Reading &amp; comprehension improve without clutter.</p>
+  </article>
+  <footer>Copyright 2026</footer>
+</body></html>
+"#;
+    let doc = parse_file("article.html", html.as_bytes()).unwrap();
+    assert_eq!(doc.format, "html");
+    assert_eq!(doc.title.as_deref(), Some("Web Article"));
+    assert!(doc.text.contains("# Deep Focus"));
+    assert!(doc.text.contains("Reading & comprehension improve without clutter."));
+    assert!(!doc.text.contains("Pricing"));
+    assert!(!doc.text.contains("Copyright 2026"));
+}
+
+#[test]
+fn parses_epub_zip_in_spine_order() {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("META-INF/container.xml", opts).unwrap();
+        zip.write_all(
+            br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+        )
+        .unwrap();
+
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(
+            br#"<package>
+              <metadata><dc:title>Book Title</dc:title></metadata>
+              <manifest>
+                <item id="ch1" href="ch1.xhtml"/>
+                <item id="ch2" href="ch2.xhtml"/>
+              </manifest>
+              <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>
+            </package>"#,
+        )
+        .unwrap();
+
+        zip.start_file("OEBPS/ch1.xhtml", opts).unwrap();
+        zip.write_all(b"<html><body><h1>Chapter One</h1><p>First chapter prose.</p></body></html>")
+            .unwrap();
+
+        zip.start_file("OEBPS/ch2.xhtml", opts).unwrap();
+        zip.write_all(b"<html><body><h1>Chapter Two</h1><p>Second chapter prose.</p></body></html>")
+            .unwrap();
+
+        zip.finish().unwrap();
+    }
+
+    let doc = parse_file("book.epub", &buf.into_inner()).unwrap();
+    assert_eq!(doc.format, "epub");
+    let ch1_pos = doc.text.find("First chapter prose.").unwrap();
+    let ch2_pos = doc.text.find("Second chapter prose.").unwrap();
+    assert!(ch1_pos < ch2_pos);
+    assert!(doc.text.contains("# Chapter One"));
+}
+
+#[test]
+fn parses_docx_zip_headings_and_paragraphs() {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("word/document.xml", opts).unwrap();
+        zip.write_all(
+            br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p>
+                  <w:pPr><w:pStyle w:val="Heading1"/></w:pPr>
+                  <w:r><w:t>Project Summary</w:t></w:r>
+                </w:p>
+                <w:p>
+                  <w:r><w:t>Clean extraction from DOCX works.</w:t></w:r>
+                </w:p>
+              </w:body>
+            </w:document>"#,
+        )
+        .unwrap();
+        zip.finish().unwrap();
+    }
+
+    let doc = parse_file("report.docx", &buf.into_inner()).unwrap();
+    assert_eq!(doc.format, "docx");
+    assert!(doc.text.contains("# Project Summary"));
+    assert!(doc.text.contains("Clean extraction from DOCX works."));
+}
+
+#[test]
+fn parses_rtf_stripping_control_words() {
+    let rtf = br"{\rtf1\ansi{\fonttbl\f0 Arial;}Hello \b bold\b0  world.\par Second paragraph.}";
+    let doc = parse_file("memo.rtf", rtf).unwrap();
+    assert_eq!(doc.format, "rtf");
+    assert!(doc.text.contains("Hello bold world."));
+    assert!(doc.text.contains("Second paragraph."));
+    assert!(!doc.text.contains("Arial"));
+}
+
+#[test]
+fn pdf_denoiser_strips_running_headers_page_numbers_and_references() {
+    let raw = "\
+Journal of Speed Reading 2026
+1
+First page body content here.
+Journal of Speed Reading 2026
+2
+Second page body content here.
+Journal of Speed Reading 2026
+3
+Third page body content here.
+References
+[1] Doe, J. 2020. Some cited paper.";
+
+    let cleaned = denoise_pdf_text(raw);
+    assert!(!cleaned.contains("Journal of Speed Reading 2026"));
+    assert!(!cleaned.contains("Some cited paper"));
+    assert!(cleaned.contains("First page body content here."));
+    assert!(cleaned.contains("Third page body content here."));
+}

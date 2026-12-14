@@ -455,13 +455,28 @@ export function initApp(doc = document, win = window, options = {}) {
     showError("");
   });
 
+  async function ingestUploadedFile(file) {
+    if (!file) return;
+    try {
+      showError("");
+      const buf = await file.arrayBuffer();
+      const bytes = Array.from(new Uint8Array(buf));
+      const docResult = await invoke("ingest_file", {
+        filename: file.name,
+        bytes,
+      });
+      els.userInput.value = docResult.text;
+      els.headerStatus.textContent = `Loaded ${docResult.format.toUpperCase()}`;
+    } catch (err) {
+      showError(String(err));
+    }
+  }
+
   els.fileInput.addEventListener("change", async () => {
     const file = els.fileInput.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    els.userInput.value = text;
+    await ingestUploadedFile(file);
     els.fileInput.value = "";
-    showError("");
   });
 
   els.themeToggleBtn?.addEventListener("click", () => {

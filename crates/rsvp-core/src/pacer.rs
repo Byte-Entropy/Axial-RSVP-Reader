@@ -73,6 +73,10 @@ pub fn ramp_wpm(from_wpm: u32, to_wpm: u32, step: usize, total_steps: usize) -> 
 pub fn word_delay_ms(token: &Token, eff_wpm: u32, cfg: &PacingConfig) -> u64 {
     let base = base_delay_ms(eff_wpm) as f64;
     if token.kind == TokenKind::CitationBadge {
+        // Preserve sentence-ending pause if citation closes a sentence (e.g., "(Fig. 2).")
+        if cfg.punctuation_pacing_enabled && token.punctuation == PunctuationKind::SentenceEnd {
+            return (base * SENTENCE_END_MULTIPLIER).round() as u64;
+        }
         return (base * 0.35).round().max(40.0) as u64;
     }
     if !cfg.punctuation_pacing_enabled {
