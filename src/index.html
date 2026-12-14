@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UltraSpeedReader</title>
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>UltraSpeedReader</h1>
+      </div>
+      <div class="header-meta" id="header-status">Ready</div>
+    </header>
+
+    <!-- Settings & Library Screen -->
+    <main id="settings-screen" class="screen active" aria-label="Settings and Library">
+      <section class="panel">
+        <div class="panel-header">
+          <label for="user-input" class="section-label">Text to Read</label>
+          <div class="input-actions">
+            <label class="btn btn-ghost btn-sm file-btn">
+              Import .txt
+              <input id="file-input" type="file" accept=".txt,text/plain" hidden />
+            </label>
+            <button id="clear-text-btn" type="button" class="btn btn-ghost btn-sm">Clear</button>
+          </div>
+        </div>
+        <textarea
+          id="user-input"
+          class="text-area"
+          rows="7"
+          placeholder="Paste or import the text you want to speed read..."
+        ></textarea>
+        <div id="form-error" class="error-banner hidden" role="alert"></div>
+      </section>
+
+      <section class="panel controls-grid">
+        <div class="control-group">
+          <div class="control-row">
+            <label for="wpm-input" class="section-label">Target Speed (WPM)</label>
+            <input
+              id="wpm-input"
+              type="number"
+              min="50"
+              max="1500"
+              step="10"
+              value="260"
+              class="number-input"
+            />
+          </div>
+          <input
+            id="settings-wpm-slider"
+            type="range"
+            min="50"
+            max="1500"
+            step="10"
+            value="260"
+            class="slider"
+            aria-label="Target WPM slider"
+          />
+          <div class="range-hints">
+            <span>50 WPM</span>
+            <span>260 default</span>
+            <span>1500 WPM</span>
+          </div>
+        </div>
+
+        <div class="start-action">
+          <button id="start-btn" type="button" class="btn btn-primary btn-lg">
+            Start Reading
+          </button>
+        </div>
+      </section>
+
+      <section class="panel history-panel">
+        <div class="panel-header">
+          <h2 class="section-label">Recent Texts</h2>
+          <span id="history-count" class="muted">0 saved</span>
+        </div>
+        <ul id="history-list" class="history-list" aria-live="polite"></ul>
+        <p id="history-empty" class="empty-state">No recent texts yet. Start a reading session to save it automatically.</p>
+      </section>
+    </main>
+
+    <!-- Reader Screen -->
+    <main id="reader-screen" class="screen" aria-label="RSVP Reader">
+      <section class="reader-stage panel">
+        <div class="progress-meta">
+          <span id="progress-label">0 / 0 (0%)</span>
+          <span id="live-wpm-badge" class="badge">260 WPM</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progress-bar" class="progress-fill" style="width: 0%"></div>
+        </div>
+
+        <div class="rsvp-viewport" aria-live="off">
+          <div id="word-display" class="word-display">
+            <span id="word-left" class="word-left"></span>
+            <span id="word-focal" class="word-focal">Get Ready...</span>
+            <span id="word-right" class="word-right"></span>
+          </div>
+        </div>
+
+        <div class="reader-status-row">
+          <span id="reader-state-label" class="muted">Ready</span>
+          <span class="shortcuts-hint muted">Space: Pause · ←/→: Step · ↑/↓: WPM · Esc: Back</span>
+        </div>
+      </section>
+
+      <section class="panel reader-controls">
+        <div class="button-row">
+          <button id="step-back-btn" type="button" class="btn btn-ghost">← Back 5</button>
+          <button id="pause-btn" type="button" class="btn btn-primary">Pause</button>
+          <button id="step-fwd-btn" type="button" class="btn btn-ghost">Forward 5 →</button>
+          <button id="stop-btn" type="button" class="btn btn-danger">Stop / Back</button>
+        </div>
+
+        <div class="speed-control-row">
+          <label for="reader-wpm-slider" class="section-label">Live Speed</label>
+          <input
+            id="reader-wpm-slider"
+            type="range"
+            min="50"
+            max="1500"
+            step="10"
+            value="260"
+            class="slider"
+            aria-label="Live reading WPM"
+          />
+          <span id="reader-wpm-value" class="wpm-readout">260 WPM</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

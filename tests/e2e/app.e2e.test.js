@@ -1,0 +1,157 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, execFileSync } from "node:child_process";
+import readline from "node:readline";
+import { Window } from "happy-dom";
+
+globalThis.__RSVP_TEST_MODE__ = true;
+
+import { setTransport } from "../../src/js/api.js";
+import { initApp } from "../../src/js/app.js";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+const INDEX_HTML_PATH = path.join(REPO_ROOT, "src/index.html");
+
+function buildBridgeBinary() {
+  execFileSync("cargo", ["build", "-p", "rsvp-core", "--bin", "rsvp_ipc_bridge"], {
+    cwd: REPO_ROOT,
+    stdio: "pipe",
+  });
+  const ext = process.platform === "win32" ? ".exe" : "";
+  return path.join(REPO_ROOT, "target/debug", `rsvp_ipc_bridge${ext}`);
+}
+
+function createRustBridgeTransport(binPath, dataDir) {
+  const child = spawn(binPath, [], {
+    env: { ...process.env, RSVP_DATA_DIR: dataDir },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+
+  const rl = readline.createInterface({ input: child.stdout });
+  const pending = [];
+
+  rl.on("line", (line) => {
+    const next = pending.shift();
+    if (!next) return;
+    try {
+      const resp = JSON.parse(line);
+      if (resp.ok) {
+        next.resolve(resp.data);
+      } else {
+        next.reject(new Error(resp.error));
+      }
+    } catch (err) {
+      next.reject(err);
+    }
+  });
+
+  const invoke = (cmd, args = {}) =>
+    new Promise((resolve, reject) => {
+      pending.push({ resolve, reject });
+      child.stdin.write(JSON.stringify({ cmd, args }) + "\n");
+    });
+
+  const close = () => {
+    rl.close();
+    child.stdin.end();
+    child.kill();
+  };
+
+  return { invoke, close };
+}
+
+async function waitFor(predicate, timeoutMs = 2000, intervalMs = 15) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (predicate()) return;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  throw new Error("Timed out waiting for condition");
+}
+
+test("full-app E2E: dark-mode UI + real Rust rsvp-core bridge", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 15 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    const userInput = doc.getElementById("user-input");
+    const wpmInput = doc.getElementById("wpm-input");
+    const startBtn = doc.getElementById("start-btn");
+    const pauseBtn = doc.getElementById("pause-btn");
+    const stopBtn = doc.getElementById("stop-btn");
+    const readerSlider = doc.getElementById("reader-wpm-slider");
+    const readerWpmValue = doc.getElementById("reader-wpm-value");
+    const readerStateLabel = doc.getElementById("reader-state-label");
+    const settingsScreen = doc.getElementById("settings-screen");
+    const readerScreen = doc.getElementById("reader-screen");
+    const wordFocal = doc.getElementById("word-focal");
+
+    // 1. Empty text shows validation error and stays on settings screen
+    userInput.value = "   ";
+    startBtn.click();
+    assert.ok(settingsScreen.classList.contains("active"));
+    assert.ok(!doc.getElementById("form-error").classList.contains("hidden"));
+
+    // 2. Paste text, set WPM to 600 (100ms/word), start reading
+    const sampleText = "One two three four five six seven eight nine ten";
+    userInput.value = sampleText;
+    wpmInput.value = "600";
+    startBtn.click();
+
+    await waitFor(() => readerScreen.classList.contains("active"));
+    assert.equal(readerWpmValue.textContent, "600 WPM");
+
+    // Wait for countdown to finish and at least one word to render
+    await waitFor(() => readerStateLabel.textContent === "Reading");
+    await waitFor(() => wordFocal.textContent !== "" && !wordFocal.textContent.startsWith("Starting"));
+
+    // 3. Pause updates button text to Resume (fixing legacy Kivy bug)
+    pauseBtn.click();
+    await waitFor(() => readerStateLabel.textContent === "Paused");
+    assert.equal(pauseBtn.textContent, "Resume");
+
+    const wordWhenPaused = wordFocal.textContent;
+
+    // 4. Adjust speed slider while paused -> updates WPM readout WITHOUT resuming
+    readerSlider.value = "750";
+    readerSlider.dispatchEvent(new win.Event("input"));
+    await waitFor(() => readerWpmValue.textContent === "750 WPM");
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(readerStateLabel.textContent, "Paused");
+    assert.equal(wordFocal.textContent, wordWhenPaused);
+
+    // 5. Resume updates button text back to Pause
+    pauseBtn.click();
+    await waitFor(() => readerStateLabel.textContent === "Reading");
+    assert.equal(pauseBtn.textContent, "Pause");
+
+    // 6. Stop returns to settings and persists history entry
+    stopBtn.click();
+    await waitFor(() => settingsScreen.classList.contains("active"));
+    await waitFor(() => doc.querySelectorAll("#history-list .history-item").length === 1);
+
+    // 7. Clear input, click history item -> restores saved text & WPM
+    userInput.value = "";
+    doc.querySelector("#history-list .history-load-btn").click();
+    await waitFor(() => userInput.value === sampleText);
+    assert.equal(wpmInput.value, "750");
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
