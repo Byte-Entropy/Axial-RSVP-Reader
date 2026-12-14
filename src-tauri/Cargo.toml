@@ -1,0 +1,18 @@
+[package]
+name = "ultra-speed-reader"
+version = "0.2.0"
+edition = "2021"
+description = "UltraSpeedReader Tauri v2 desktop and mobile shell"
+
+[lib]
+name = "ultra_speed_reader_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rsvp-core = { path = "../crates/rsvp-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }

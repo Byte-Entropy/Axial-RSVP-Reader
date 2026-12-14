@@ -1,0 +1,15 @@
+{
+  "name": "ultra-speed-reader-tests",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only test harness for UltraSpeedReader vanilla frontend (not required to build or run the app)",
+  "scripts": {
+    "test": "node --test tests/unit/*.test.js tests/e2e/*.test.js",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "node --test tests/e2e/*.test.js"
+  },
+  "devDependencies": {
+    "happy-dom": "^17.0.0"
+  }
+}
