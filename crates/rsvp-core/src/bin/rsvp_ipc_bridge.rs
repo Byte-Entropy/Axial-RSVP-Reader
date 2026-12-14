@@ -17,7 +17,8 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
     match req.cmd.as_str() {
         "load_config" => Ok(serde_json::to_value(service.load_config()).unwrap()),
         "save_preferences" => {
-            let prefs: UserPreferences = serde_json::from_value(req.args)
+            let prefs_val = req.args.get("prefs").cloned().unwrap_or(req.args);
+            let prefs: UserPreferences = serde_json::from_value(prefs_val)
                 .map_err(|e| format!("invalid preferences: {e}"))?;
             let cfg = service.save_preferences(prefs)?;
             Ok(serde_json::to_value(cfg).unwrap())

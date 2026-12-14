@@ -74,6 +74,21 @@
             Start Reading
           </button>
         </div>
+
+        <div class="toggles-row">
+          <label class="toggle-chip">
+            <input id="toggle-orp" type="checkbox" checked />
+            <span>Visual Anchoring (ORP)</span>
+          </label>
+          <label class="toggle-chip">
+            <input id="toggle-soft-start" type="checkbox" checked />
+            <span>Soft Start Ramp</span>
+          </label>
+          <label class="toggle-chip">
+            <input id="toggle-punctuation" type="checkbox" checked />
+            <span>Punctuation Pacing</span>
+          </label>
+        </div>
       </section>
 
       <section class="panel history-panel">
@@ -98,11 +113,13 @@
         </div>
 
         <div class="rsvp-viewport" aria-live="off">
+          <div class="focal-guide focal-guide-top" aria-hidden="true"></div>
           <div id="word-display" class="word-display">
             <span id="word-left" class="word-left"></span>
             <span id="word-focal" class="word-focal">Get Ready...</span>
             <span id="word-right" class="word-right"></span>
           </div>
+          <div class="focal-guide focal-guide-bottom" aria-hidden="true"></div>
         </div>
 
         <div class="reader-status-row">
@@ -132,6 +149,19 @@
             aria-label="Live reading WPM"
           />
           <span id="reader-wpm-value" class="wpm-readout">260 WPM</span>
+        </div>
+
+        <div class="speed-chart-block">
+          <div class="panel-header">
+            <span class="section-label">Speed Curve (WPM)</span>
+            <span id="chart-meta" class="muted">0 words</span>
+          </div>
+          <svg
+            id="speed-chart-svg"
+            class="speed-chart-svg"
+            role="img"
+            aria-label="Reading speed graph"
+          ></svg>
         </div>
       </section>
     </main>
