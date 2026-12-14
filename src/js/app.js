@@ -37,6 +37,9 @@ export function initApp(doc = document, win = window, options = {}) {
     wordLeft: doc.getElementById("word-left"),
     wordFocal: doc.getElementById("word-focal"),
     wordRight: doc.getElementById("word-right"),
+    quarantineCard: doc.getElementById("quarantine-card"),
+    quarantineTitle: doc.getElementById("quarantine-title"),
+    quarantineBody: doc.getElementById("quarantine-body"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
     readerStateLabel: doc.getElementById("reader-state-label"),
@@ -123,11 +126,21 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function setWordText(left, focal, right, useOrpLayout = false, isCitationBadge = false) {
+    if (els.quarantineCard) els.quarantineCard.classList.add("hidden");
+    els.wordDisplay.classList.remove("hidden");
     els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout) && !isCitationBadge);
     els.wordDisplay.classList.toggle("citation-badge", Boolean(isCitationBadge));
     els.wordLeft.textContent = left;
     els.wordFocal.textContent = focal;
     els.wordRight.textContent = right;
+  }
+
+  function showQuarantineCard(title, body) {
+    if (!els.quarantineCard) return;
+    els.wordDisplay.classList.add("hidden");
+    els.quarantineTitle.textContent = title || "Paused";
+    els.quarantineBody.textContent = body || "";
+    els.quarantineCard.classList.remove("hidden");
   }
 
   function updateChart() {
@@ -300,14 +313,29 @@ export function initApp(doc = document, win = window, options = {}) {
 
     currentStateKind = frame.state?.kind ?? "playing";
     setTheatreMode(currentStateKind === "playing");
-    updateAmbientContext(frame.section_path, frame.current_sentence, false);
-    const isBadge = frame.kind === "citation_badge";
-    setWordText(frame.left, frame.focal, frame.right, orpEnabled && !isBadge, isBadge);
+    updateAmbientContext(frame.section_path, frame.current_sentence, currentStateKind === "paused");
     updateProgress(frame.index + 1, frame.total);
     els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
-    els.readerStateLabel.textContent = "Reading";
     speedSamples.push({ word_index: frame.index, wpm: frame.effective_wpm });
     updateChart();
+
+    const isCard =
+      frame.kind === "math_card" ||
+      frame.kind === "table_card" ||
+      frame.kind === "section_checkpoint";
+
+    if (isCard && currentStateKind === "paused") {
+      timerGuard.cancel();
+      els.pauseBtn.textContent = "Resume";
+      els.readerStateLabel.textContent = "Paused";
+      els.headerStatus.textContent = "Paused";
+      showQuarantineCard(frame.card_title, frame.card_body);
+      return;
+    }
+
+    const isBadge = frame.kind === "citation_badge";
+    setWordText(frame.left, frame.focal, frame.right, orpEnabled && !isBadge, isBadge);
+    els.readerStateLabel.textContent = "Reading";
 
     timerGuard.schedule(token, frame.delay_ms, () => {
       void runPlaybackLoop(token);
