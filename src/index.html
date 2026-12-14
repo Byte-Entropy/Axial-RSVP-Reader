@@ -172,6 +172,14 @@
                 </select>
               </label>
             </div>
+
+            <div class="layout-order-block">
+              <div class="card-header">
+                <span class="section-label">Reader Card Order</span>
+                <button id="reset-layout-btn" type="button" class="btn btn-ghost btn-sm">Reset Order</button>
+              </div>
+              <ul id="layout-order-list" class="layout-order-list"></ul>
+            </div>
           </div>
         </details>
       </section>
@@ -188,7 +196,7 @@
 
     <!-- Reader Screen -->
     <main id="reader-screen" class="screen" data-state="idle" aria-label="RSVP Reader">
-      <section class="surface-card reader-stage">
+      <section class="surface-card reader-stage" data-panel-id="stage">
         <div class="progress-meta">
           <span id="progress-label" class="progress-text">0 / 0 (0%)</span>
           <span id="live-wpm-badge" class="badge">260 WPM</span>
@@ -269,7 +277,7 @@
         </div>
       </section>
 
-      <section class="surface-card reader-controls">
+      <section class="surface-card reader-controls" data-panel-id="controls">
         <div class="button-row">
           <button id="step-para-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous paragraph (Ctrl+Shift+Left or {)">« Para</button>
           <button id="step-sent-back-btn" type="button" class="btn btn-ghost btn-sm" title="Previous sentence (Ctrl+Left or [)">« Sent</button>
@@ -299,7 +307,7 @@
         </div>
       </section>
 
-      <section class="surface-card speed-chart-card">
+      <section class="surface-card speed-chart-card" data-panel-id="chart">
         <div class="card-header">
           <div class="chart-title-group">
             <span class="section-label">Speed Curve (WPM)</span>

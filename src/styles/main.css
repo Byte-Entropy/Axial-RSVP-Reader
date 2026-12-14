@@ -429,6 +429,40 @@ body.theatre-active .theatre-vignette {
   cursor: pointer;
 }
 
+.layout-order-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.layout-order-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.layout-order-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+
+.layout-order-actions {
+  display: flex;
+  gap: 4px;
+}
+
 .toggle-chip {
   display: inline-flex;
   align-items: center;
