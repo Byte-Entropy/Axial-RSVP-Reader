@@ -138,6 +138,21 @@ fn parses_docx_zip_headings_and_paragraphs() {
 }
 
 #[test]
+fn html_parser_strips_wikipedia_reference_superscripts_and_edit_links() {
+    let html = r##"<html><body><main>
+      <h2>Glaciers<span class="mw-editsection">[edit]</span></h2>
+      <p>Glaciers cover 10% of land<sup class="reference"><a href="#cite_note-1">[1]</a></sup> and store freshwater<sup>[2]</sup> over 10 km<sup>2</sup>.</p>
+    </main></body></html>"##;
+
+    let doc = parse_file("wiki.html", html.as_bytes()).unwrap();
+    assert!(!doc.text.contains("[1]"), "should strip [1]: {}", doc.text);
+    assert!(!doc.text.contains("[2]"), "should strip [2]: {}", doc.text);
+    assert!(!doc.text.contains("[edit]"), "should strip [edit]: {}", doc.text);
+    assert!(doc.text.contains("Glaciers cover 10% of land"), "got: {}", doc.text);
+    assert!(doc.text.contains("km2."), "should preserve math sup: {}", doc.text);
+}
+
+#[test]
 fn parses_rtf_stripping_control_words() {
     let rtf = br"{\rtf1\ansi{\fonttbl\f0 Arial;}Hello \b bold\b0  world.\par Second paragraph.}";
     let doc = parse_file("memo.rtf", rtf).unwrap();

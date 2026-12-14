@@ -327,14 +327,18 @@ fn expand_latex_frac(input: &str) -> String {
     s
 }
 
-/// Returns true if an inline `$...$` expression should be quarantined into a MathCard
+/// Returns true if an inline `$...$` / `\(...\)` expression should be quarantined into a MathCard
 /// rather than rendered inline as Unicode.
 pub fn should_quarantine_inline_math(expr: &str) -> bool {
     let trimmed = expr.trim();
-    trimmed.chars().count() > 20
-        || trimmed.contains("\\frac")
+    if trimmed.contains("\\frac")
         || trimmed.contains("\\int")
         || trimmed.contains("\\sum")
         || trimmed.contains("\\prod")
         || trimmed.contains("\\begin")
+    {
+        return true;
+    }
+    let rendered = render_inline_latex_unicode(trimmed);
+    rendered.chars().count() > 20
 }

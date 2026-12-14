@@ -1239,6 +1239,9 @@ kbd {
 
 .rsvp-viewport {
   position: relative;
+  --orp-ratio: 0.5;
+  --orp-left-fr: 1fr;
+  --orp-right-fr: 1fr;
   min-height: 220px;
   background: var(--bg-surface-recessed);
   border: 1px solid var(--border-subtle);
@@ -1253,7 +1256,7 @@ kbd {
 
 .focal-guide {
   position: absolute;
-  left: 50%;
+  left: calc(16px + (100% - 32px) * var(--orp-ratio, 0.5));
   width: 2px;
   height: 18px;
   transform: translateX(-50%);
@@ -1296,7 +1299,7 @@ kbd {
 
 .word-display.orp-mode {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--orp-left-fr, 1fr)) auto minmax(0, var(--orp-right-fr, 1fr));
   align-items: baseline;
 }
 
@@ -1509,6 +1512,13 @@ kbd {
     padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
   }
 
+  .rsvp-viewport {
+    --orp-ratio: 0.38;
+    --orp-left-fr: 38fr;
+    --orp-right-fr: 62fr;
+    min-height: 180px;
+  }
+
   .controls-main {
     grid-template-columns: 1fr;
   }
@@ -1517,15 +1527,48 @@ kbd {
     width: 100%;
   }
 
+  .reader-controls .button-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  #pause-btn {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  #stop-btn {
+    grid-column: 3 / 5;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+  }
+
+  #step-para-back-btn { grid-column: 1; grid-row: 2; }
+  #step-sent-back-btn { grid-column: 2; grid-row: 2; }
+  #step-back-btn      { grid-column: 3; grid-row: 2; }
+  #step-prev1-btn     { grid-column: 4; grid-row: 2; }
+
+  #step-next1-btn     { grid-column: 1; grid-row: 3; }
+  #step-fwd-btn       { grid-column: 2; grid-row: 3; }
+  #step-sent-fwd-btn  { grid-column: 3; grid-row: 3; }
+  #step-para-fwd-btn  { grid-column: 4; grid-row: 3; }
+
   .nav-btn {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 6px 8px;
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: 6px 4px;
   }
 
   .btn-transport {
     min-height: 46px;
-    min-width: 96px;
+    min-width: 0;
   }
 
   .shortcuts-hint {

@@ -353,6 +353,7 @@ pub fn parse_html(raw: &str) -> ParsedDocument {
     for noise_tag in ["script", "style", "noscript", "nav", "header", "footer", "aside", "svg"] {
         cleaned = strip_tag_blocks_ci(&cleaned, noise_tag);
     }
+    cleaned = strip_wiki_html_noise(&cleaned);
 
     // Convert headings and block tags to newline/markdown markers before stripping tags
     let mut text = String::with_capacity(cleaned.len());
@@ -434,6 +435,88 @@ fn extract_tag_inner_ci(html: &str, tag: &str) -> Option<String> {
     let after_open = lower[start_tag..].find('>')? + start_tag + 1;
     let end_tag = lower[after_open..].find(&close_pat)? + after_open;
     Some(html[after_open..end_tag].to_string())
+}
+
+fn strip_wiki_html_noise(html: &str) -> String {
+    let mut result = html.to_string();
+
+    // 1. Strip Wikipedia edit-section spans (<span class="mw-editsection">...</span>)
+    loop {
+        let lower = result.to_ascii_lowercase();
+        let Some(pos) = lower.find("mw-editsection") else {
+            break;
+        };
+        let Some(open_start) = lower[..pos].rfind("<span") else {
+            break;
+        };
+        if let Some(close_rel) = lower[open_start..].find("</span>") {
+            let end = open_start + close_rel + "</span>".len();
+            result.replace_range(open_start..end, "");
+        } else {
+            break;
+        }
+    }
+
+    // 2. Strip citation/reference <sup> blocks (e.g. Wikipedia [1], [23], [citation needed]),
+    //    while preserving mathematical superscripts like km<sup>2</sup>.
+    let mut out = String::with_capacity(result.len());
+    let mut cursor = 0;
+    let lower = result.to_ascii_lowercase();
+    while cursor < result.len() {
+        let Some(rel) = lower[cursor..].find("<sup") else {
+            out.push_str(&result[cursor..]);
+            break;
+        };
+        let start = cursor + rel;
+        let after_tag = start + 4;
+        if let Some(next_ch) = lower[after_tag..].chars().next() {
+            if next_ch.is_alphanumeric() {
+                out.push_str(&result[cursor..after_tag]);
+                cursor = after_tag;
+                continue;
+            }
+        }
+        let Some(open_end_rel) = lower[start..].find('>') else {
+            out.push_str(&result[cursor..]);
+            break;
+        };
+        let open_end = start + open_end_rel + 1;
+        let Some(close_rel) = lower[open_end..].find("</sup>") else {
+            out.push_str(&result[cursor..]);
+            break;
+        };
+        let close_end = open_end + close_rel + "</sup>".len();
+        let open_attrs = &lower[start..open_end];
+        let inner_raw = &result[open_end..open_end + close_rel];
+        let inner_text = strip_inline_html_tags(inner_raw);
+        let inner_trimmed = inner_text.trim();
+
+        let is_ref_sup = open_attrs.contains("reference")
+            || open_attrs.contains("noprint")
+            || (inner_trimmed.starts_with('[') && inner_trimmed.ends_with(']'));
+
+        out.push_str(&result[cursor..start]);
+        if !is_ref_sup {
+            out.push_str(&result[start..close_end]);
+        }
+        cursor = close_end;
+    }
+
+    out
+}
+
+fn strip_inline_html_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn strip_tag_blocks_ci(html: &str, tag: &str) -> String {

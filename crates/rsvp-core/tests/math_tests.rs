@@ -66,3 +66,32 @@ fn currency_dollar_signs_are_not_misread_as_math() {
     // Single $100 ... $50 has spaces before second $, so currency stays prose
     assert!(tokens.iter().all(|t| t.kind == TokenKind::Word));
 }
+
+#[test]
+fn paren_latex_inline_delimiters_and_double_escaped_render_cleanly() {
+    let text = "\
+#### **1. Formation of Glacial Ice & Glacier Types**
+* Snow (\\\\(50\\text{–}400\\text{ kg/m}^3\\\\)): Low density.
+* Firn (\\(400\\text{–}830\\text{ kg/m}^3\\)): Forms after 1 year.
+* Alpine glaciers (10s of \\(\\text{km}^2\\)): Mountain valley.";
+
+    let tokens = tokenize(text);
+    let texts: Vec<&str> = tokens.iter().map(|t| t.text.as_str()).collect();
+    assert!(
+        texts.contains(&"(50–400 kg/m³):"),
+        "expected rendered double-escaped inline math, got {texts:?}"
+    );
+    assert!(
+        texts.contains(&"(400–830 kg/m³):"),
+        "expected rendered single-escaped inline math, got {texts:?}"
+    );
+    assert!(
+        texts.contains(&"km²):"),
+        "expected rendered km², got {texts:?}"
+    );
+    // Heading should strip surrounding ** markers
+    assert_eq!(
+        tokens[0].section_path.as_deref(),
+        Some("1. Formation of Glacial Ice & Glacier Types")
+    );
+}

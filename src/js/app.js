@@ -42,6 +42,7 @@ export function initApp(doc = document, win = window, options = {}) {
     fontScaleSelect: doc.getElementById("font-scale-select"),
     countdownSelect: doc.getElementById("countdown-select"),
     toggleResumeCountdown: doc.getElementById("toggle-resume-countdown"),
+    toggleTheatreMode: doc.getElementById("toggle-theatre-mode"),
     layoutOrderList: doc.getElementById("layout-order-list"),
     resetLayoutBtn: doc.getElementById("reset-layout-btn"),
     historyList: doc.getElementById("history-list"),
@@ -403,7 +404,8 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   function setTheatreMode(active) {
-    doc.body.classList.toggle("theatre-active", Boolean(active));
+    const dimEnabled = Boolean(els.toggleTheatreMode?.checked ?? true);
+    doc.body.classList.toggle("theatre-active", Boolean(active) && dimEnabled);
     void updateWakeLock(Boolean(active));
   }
 
@@ -627,11 +629,31 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.quarantineCard) els.quarantineCard.classList.add("hidden");
     if (els.summaryCard) els.summaryCard.classList.add("hidden");
     els.wordDisplay.classList.remove("hidden");
-    els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout) && !isCitationBadge);
+    const isOrp = Boolean(useOrpLayout) && !isCitationBadge;
+    els.wordDisplay.classList.toggle("orp-mode", isOrp);
     els.wordDisplay.classList.toggle("citation-badge", Boolean(isCitationBadge));
     els.wordLeft.textContent = left;
     els.wordFocal.textContent = focal;
     els.wordRight.textContent = right;
+
+    // Auto-fit font size on narrow viewports or very long words so text never clips the stage
+    const stageWidth = els.wordDisplay.parentElement?.clientWidth || 0;
+    if (stageWidth > 0 && !isCitationBadge) {
+      const usableW = Math.max(120, stageWidth - 36);
+      const ratio = (win.innerWidth || stageWidth) <= 640 ? 0.38 : 0.5;
+      const charFactor = 0.64;
+      const totalChars = Math.max(1, left.length + focal.length + right.length);
+      let maxFitPx = usableW / (totalChars * charFactor);
+      if (isOrp) {
+        const maxLeftPx = (usableW * ratio) / (Math.max(1, left.length + 0.6) * charFactor);
+        const maxRightPx = (usableW * (1 - ratio)) / (Math.max(1, right.length + 0.6) * charFactor);
+        maxFitPx = Math.min(maxFitPx, maxLeftPx, maxRightPx);
+      }
+      const clampedPx = Math.max(16, Math.floor(maxFitPx));
+      els.wordDisplay.style.fontSize = `min(var(--reader-font-size, clamp(2.1rem, 6vw, 3.8rem)), ${clampedPx}px)`;
+    } else {
+      els.wordDisplay.style.fontSize = "";
+    }
   }
 
   function showQuarantineCard(title, body) {
@@ -865,6 +887,7 @@ export function initApp(doc = document, win = window, options = {}) {
       font_scale: els.fontScaleSelect?.value ?? "default",
       countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
       resume_countdown_enabled: Boolean(els.toggleResumeCountdown?.checked ?? false),
+      theatre_mode_enabled: Boolean(els.toggleTheatreMode?.checked ?? true),
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
       reader_panel_order: readerPanelOrder,
@@ -904,6 +927,9 @@ export function initApp(doc = document, win = window, options = {}) {
     }
     if (els.toggleResumeCountdown) {
       els.toggleResumeCountdown.checked = Boolean(prefs.resume_countdown_enabled ?? false);
+    }
+    if (els.toggleTheatreMode) {
+      els.toggleTheatreMode.checked = Boolean(prefs.theatre_mode_enabled ?? true);
     }
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
@@ -1426,6 +1452,12 @@ export function initApp(doc = document, win = window, options = {}) {
   });
   els.countdownSelect?.addEventListener("change", () => void persistPreferences());
   els.toggleResumeCountdown?.addEventListener("change", () => void persistPreferences());
+  els.toggleTheatreMode?.addEventListener("change", () => {
+    void persistPreferences();
+    if (!els.toggleTheatreMode.checked) {
+      doc.body.classList.remove("theatre-active");
+    }
+  });
   els.outlineExpandBtn?.addEventListener("click", () => {
     outlineTrayExpanded = !outlineTrayExpanded;
     renderOutlineTray();

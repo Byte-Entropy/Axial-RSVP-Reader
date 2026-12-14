@@ -71,7 +71,7 @@ fn parse_markdown_heading(line: &str) -> Option<(usize, String)> {
     if level == 0 || level > 6 {
         return None;
     }
-    let rest = trimmed[level..].trim();
+    let rest = trimmed[level..].trim().trim_matches('*').trim();
     if rest.is_empty() {
         return None;
     }
@@ -108,29 +108,37 @@ enum InlineSegment<'a> {
     InlineMath(String),
 }
 
-/// Splits a prose line around embedded `$$...$$`, `\[...\]`, and inline `$...$` math spans.
-/// Short inline `$...$` expressions (<= 20 chars) are rendered to crisp Unicode tokens;
-/// long/complex inline expressions and all `$$...$$` / `\[...\]` blocks become MathCards.
+/// Splits a prose line around embedded `$$...$$`, `\[...\]`, `\\[...\\]`, `\(...\)`,
+/// `\\(...\\)`, and inline `$...$` math spans.
+/// Short inline expressions (<= 20 rendered chars) are rendered to crisp Unicode tokens;
+/// long/complex inline expressions and all display blocks become MathCards.
 fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
     let mut segments = Vec::new();
     let mut rest = line;
 
     while !rest.is_empty() {
         let next_dd = rest.find("$$");
+        let next_dbl_br = rest.find("\\\\[");
         let next_br = rest.find("\\[");
+        let next_dbl_pr = rest.find("\\\\(");
+        let next_pr = rest.find("\\(");
         let next_sd = find_single_dollar_open(rest);
 
-        // Pick earliest delimiter among $$, \[, and single $
+        // Pick earliest delimiter (on tie, prefer longer delimiter like \\( over \()
         let mut earliest: Option<(usize, &str, &str, bool)> = None;
         for cand in [
             next_dd.map(|p| (p, "$$", "$$", true)),
+            next_dbl_br.map(|p| (p, "\\\\[", "\\\\]", true)),
             next_br.map(|p| (p, "\\[", "\\]", true)),
+            next_dbl_pr.map(|p| (p, "\\\\(", "\\\\)", false)),
+            next_pr.map(|p| (p, "\\(", "\\)", false)),
             next_sd.map(|p| (p, "$", "$", false)),
         ]
         .into_iter()
         .flatten()
         {
-            if earliest.is_none_or(|e| cand.0 < e.0) {
+            if earliest.is_none_or(|e| cand.0 < e.0 || (cand.0 == e.0 && cand.1.len() > e.1.len()))
+            {
                 earliest = Some(cand);
             }
         }
@@ -141,10 +149,10 @@ fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
         };
 
         let after_open = &rest[open_pos + open_delim.len()..];
-        let close_rel = if always_card {
-            after_open.find(close_delim)
-        } else {
+        let close_rel = if open_delim == "$" {
             find_single_dollar_close(after_open)
+        } else {
+            after_open.find(close_delim)
         };
 
         let Some(close_rel) = close_rel else {
@@ -152,18 +160,36 @@ fn split_inline_math_segments(line: &str) -> Vec<InlineSegment<'_>> {
             break;
         };
 
-        if open_pos > 0 {
-            segments.push(InlineSegment::Prose(&rest[..open_pos]));
-        }
+        let mut prose_before = &rest[..open_pos];
+        let mut attached_prefix: Option<char> = None;
 
         let math_body = after_open[..close_rel].trim();
         let mut after_close = &after_open[close_rel + close_delim.len()..];
+        let is_card = always_card || should_quarantine_inline_math(math_body);
+
+        // Attach immediately preceding '(' or '[' to inline math (e.g. `(\(50\text{–}400\))` -> `(50–400)`)
+        if !is_card && !math_body.is_empty() {
+            if let Some(last_ch) = prose_before.chars().last() {
+                if matches!(last_ch, '(' | '[') {
+                    attached_prefix = Some(last_ch);
+                    prose_before = &prose_before[..prose_before.len() - last_ch.len_utf8()];
+                }
+            }
+        }
+
+        if !prose_before.is_empty() {
+            segments.push(InlineSegment::Prose(prose_before));
+        }
 
         if !math_body.is_empty() {
-            if always_card || should_quarantine_inline_math(math_body) {
+            if is_card {
                 segments.push(InlineSegment::MathCard(math_body));
             } else {
-                let mut rendered = render_inline_latex_unicode(math_body);
+                let mut rendered = String::new();
+                if let Some(prefix) = attached_prefix {
+                    rendered.push(prefix);
+                }
+                rendered.push_str(&render_inline_latex_unicode(math_body));
                 // Attach immediate trailing punctuation (e.g. `$\alpha$,` -> `α,`)
                 let punct_len = after_close
                     .chars()

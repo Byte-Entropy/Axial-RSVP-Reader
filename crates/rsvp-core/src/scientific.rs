@@ -57,6 +57,45 @@ fn is_numeric_citation_span(s: &str) -> bool {
             .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | '–' | ' ' | ';'))
 }
 
+fn strip_attached_bracket_citations(s: &str) -> Option<String> {
+    if !s.contains('[') || !s.contains(']') {
+        return None;
+    }
+    let mut working = s.to_string();
+    let mut trailing_punct = String::new();
+    while let Some(last) = working.chars().last() {
+        if matches!(last, '.' | ',' | ';' | ':') {
+            trailing_punct.insert(0, last);
+            working.pop();
+        } else {
+            break;
+        }
+    }
+
+    let mut stripped_any = false;
+    loop {
+        if !working.ends_with(']') {
+            break;
+        }
+        let Some(open_idx) = working.rfind('[') else {
+            break;
+        };
+        let candidate = &working[open_idx..];
+        if is_numeric_citation_span(candidate) {
+            working.truncate(open_idx);
+            stripped_any = true;
+        } else {
+            break;
+        }
+    }
+
+    if !stripped_any {
+        return None;
+    }
+    working.push_str(&trailing_punct);
+    Some(working)
+}
+
 fn is_academic_paren_span(s: &str) -> bool {
     let trimmed = s.trim_end_matches(|c| matches!(c, '.' | ',' | ';' | ':'));
     if !(trimmed.starts_with('(') && trimmed.ends_with(')')) {
@@ -91,6 +130,19 @@ fn merge_academic_noise(tokens: Vec<Token>) -> Vec<Token> {
             out.push(badge);
             i += 1;
             continue;
+        }
+
+        // Attached bracket reference suffix like `glaciers[1]` or `snow.[1][2]`
+        if let Some(cleaned_word) = strip_attached_bracket_citations(&tok.text) {
+            if !cleaned_word.is_empty() {
+                let mut updated = tok.clone();
+                updated.char_len = cleaned_word.chars().count();
+                updated.punctuation = classify_punctuation(&cleaned_word);
+                updated.text = cleaned_word;
+                out.push(updated);
+                i += 1;
+                continue;
+            }
         }
 
         // Multi-token bracket span like "[14," "15]" or paren span like "(Smith" "et" "al.," "2024)"

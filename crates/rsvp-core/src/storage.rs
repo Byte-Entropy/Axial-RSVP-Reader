@@ -36,6 +36,8 @@ pub struct UserPreferences {
     pub countdown_seconds: u8,
     #[serde(default)]
     pub resume_countdown_enabled: bool,
+    #[serde(default = "default_true")]
+    pub theatre_mode_enabled: bool,
     #[serde(default = "default_wpm_val")]
     pub standard_wpm: u32,
     #[serde(default = "default_wpm_val")]
@@ -100,6 +102,7 @@ impl Default for UserPreferences {
             font_scale: default_font_scale(),
             countdown_seconds: default_countdown_seconds(),
             resume_countdown_enabled: false,
+            theatre_mode_enabled: true,
             standard_wpm: DEFAULT_WPM,
             scientific_wpm: DEFAULT_WPM,
             reader_panel_order: default_reader_panel_order(),
