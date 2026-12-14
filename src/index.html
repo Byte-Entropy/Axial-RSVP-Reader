@@ -19,29 +19,42 @@
         <button
           id="shortcuts-btn"
           type="button"
-          class="btn btn-ghost btn-sm"
+          class="btn btn-ghost btn-sm icon-label-btn"
           aria-label="Keyboard shortcuts"
           title="Keyboard shortcuts (?)"
         >
-          ? Shortcuts
+          <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M9.5 9.5a2.5 2.5 0 0 1 4.6 1.3c0 1.6-2.1 2-2.1 3.2"/>
+            <circle cx="12" cy="17.2" r="0.6" fill="currentColor"/>
+          </svg>
+          <span>Shortcuts</span>
         </button>
         <button
           id="edit-layout-btn"
           type="button"
-          class="btn btn-tonal btn-sm"
+          class="btn btn-tonal btn-sm icon-label-btn"
           aria-label="Edit layout and visibility"
           title="Reorder or hide reader panels"
         >
-          🖉 Edit
+          <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9"/>
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+          </svg>
+          <span>Edit</span>
         </button>
         <button
           id="theme-toggle-btn"
           type="button"
-          class="btn btn-tonal btn-sm"
+          class="btn btn-tonal btn-sm icon-label-btn"
           aria-label="Switch color theme"
           title="Toggle Dark / Light theme"
         >
-          ☼ Light
+          <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+          <span>Light</span>
         </button>
       </div>
     </header>
@@ -264,10 +277,13 @@
             <button
               id="bookmark-btn"
               type="button"
-              class="btn btn-ghost btn-sm bookmark-trigger"
+              class="btn btn-ghost btn-sm icon-label-btn bookmark-trigger"
               title="Bookmark current sentence (B)"
             >
-              ☆ Bookmark
+              <svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6 12 2.5"/>
+              </svg>
+              <span>Bookmark</span>
             </button>
           </div>
           <div id="paused-sentence-preview" class="paused-sentence-preview hidden">
@@ -302,7 +318,7 @@
           <div id="quarantine-card" class="quarantine-card hidden" role="region" aria-label="Paused inspection card">
             <div class="quarantine-header">
               <span id="quarantine-title" class="quarantine-title"></span>
-              <span class="quarantine-hint">Press Space to continue</span>
+              <span class="quarantine-hint">Tap Resume or press Space to continue</span>
             </div>
             <pre id="quarantine-body" class="quarantine-body"></pre>
           </div>
@@ -424,7 +440,7 @@
         </div>
         <div id="bookmarks-body" class="bookmarks-body">
           <ul id="bookmarks-list" class="history-list" aria-live="polite"></ul>
-          <p id="bookmarks-empty" class="empty-state">Press B while reading or paused to save a quote.</p>
+          <p id="bookmarks-empty" class="empty-state">Tap Bookmark (or press B) while reading or paused to save a quote.</p>
         </div>
       </section>
     </main>

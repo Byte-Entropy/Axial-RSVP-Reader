@@ -148,11 +148,20 @@ export function initApp(doc = document, win = window, options = {}) {
   let softStartWords = 15;
   let speedSamples = [];
 
+  const ICON_SUN_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`;
+  const ICON_MOON_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>`;
+  const ICON_EYE_OPEN_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const ICON_EYE_CLOSED_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10.5c2.5 3.6 6 5.5 10 5.5s7.5-1.9 10-5.5"/><path d="M6 14l-1.5 2.6"/><path d="M10 15.8 9.2 18.8"/><path d="M14 15.8l.8 3"/><path d="M18 14l1.5 2.6"/></svg>`;
+  const ICON_GRIP_SVG = `<svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="6" r="1" fill="currentColor"/><circle cx="15" cy="6" r="1" fill="currentColor"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/><circle cx="9" cy="18" r="1" fill="currentColor"/><circle cx="15" cy="18" r="1" fill="currentColor"/></svg>`;
+
   function applyTheme(theme) {
     currentTheme = theme === "light" ? "light" : "dark";
     doc.documentElement.setAttribute("data-theme", currentTheme);
     if (els.themeToggleBtn) {
-      els.themeToggleBtn.textContent = currentTheme === "dark" ? "☼ Light" : "☽ Dark";
+      els.themeToggleBtn.innerHTML =
+        currentTheme === "dark"
+          ? `${ICON_SUN_SVG}<span>Light</span>`
+          : `${ICON_MOON_SVG}<span>Dark</span>`;
     }
   }
 
@@ -242,7 +251,6 @@ export function initApp(doc = document, win = window, options = {}) {
       const li = doc.createElement("li");
       li.className = isHidden ? "layout-drag-item is-crossed" : "layout-drag-item";
       li.dataset.panelId = id;
-      li.draggable = true;
       li.tabIndex = 0;
 
       const left = doc.createElement("div");
@@ -250,7 +258,7 @@ export function initApp(doc = document, win = window, options = {}) {
 
       const handle = doc.createElement("span");
       handle.className = "drag-handle";
-      handle.textContent = "⋮⋮";
+      handle.innerHTML = ICON_GRIP_SVG;
       handle.setAttribute("aria-hidden", "true");
 
       const title = doc.createElement("span");
@@ -259,43 +267,92 @@ export function initApp(doc = document, win = window, options = {}) {
 
       left.appendChild(handle);
       left.appendChild(title);
-
-      const pill = doc.createElement("span");
-      pill.className = "layout-state-pill";
-      pill.textContent = isLocked ? "Always on" : isHidden ? "Hidden" : "Visible";
-
       li.appendChild(left);
-      li.appendChild(pill);
 
-      // Click/tap or long-press (~450ms on touch) toggles crossed-out (hidden) state
-      let longPressTimer = null;
-      let longPressTriggered = false;
-
-      li.addEventListener("pointerdown", () => {
-        if (isLocked) return;
-        longPressTriggered = false;
-        longPressTimer = win.setTimeout(() => {
-          longPressTriggered = true;
+      if (isLocked) {
+        const pill = doc.createElement("span");
+        pill.className = "layout-state-pill";
+        pill.textContent = "Always on";
+        li.appendChild(pill);
+      } else {
+        const eyeBtn = doc.createElement("button");
+        eyeBtn.type = "button";
+        eyeBtn.className = "layout-eye-btn";
+        eyeBtn.innerHTML = isHidden ? ICON_EYE_CLOSED_SVG : ICON_EYE_OPEN_SVG;
+        eyeBtn.setAttribute("aria-pressed", String(!isHidden));
+        eyeBtn.setAttribute(
+          "aria-label",
+          `${isHidden ? "Show" : "Hide"} ${PANEL_LABELS[id] || id}`
+        );
+        eyeBtn.title = isHidden ? "Show section" : "Hide section";
+        eyeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+        eyeBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
           togglePanelVisibility(id, hiddenReaderPanels.has(id));
-        }, 450);
+        });
+        li.appendChild(eyeBtn);
+      }
+
+      // Pointer-based hold & drag reordering (works seamlessly on both touch & desktop mouse)
+      let pointerDragActive = false;
+      let dragTargetId = null;
+
+      li.addEventListener("pointerdown", (event) => {
+        if (event.button !== undefined && event.button !== 0) return;
+        if (event.target?.closest?.(".layout-eye-btn")) return;
+        pointerDragActive = true;
+        draggedPanelId = id;
+        dragTargetId = null;
+        li.classList.add("is-dragging");
+        try {
+          li.setPointerCapture?.(event.pointerId);
+        } catch {
+          // Ignore if synthetic event has no active pointerId
+        }
       });
-      const clearLongPress = () => {
-        if (longPressTimer !== null) {
-          win.clearTimeout(longPressTimer);
-          longPressTimer = null;
+
+      li.addEventListener("pointermove", (event) => {
+        if (!pointerDragActive) return;
+        const items = Array.from(els.layoutOrderList.querySelectorAll(".layout-drag-item"));
+        let foundTarget = null;
+        for (const item of items) {
+          item.classList.remove("is-drop-target");
+          if (item.dataset.panelId === id) continue;
+          const rect = item.getBoundingClientRect();
+          if (event.clientY >= rect.top && event.clientY <= rect.bottom) {
+            foundTarget = item;
+          }
+        }
+        if (foundTarget) {
+          foundTarget.classList.add("is-drop-target");
+          dragTargetId = foundTarget.dataset.panelId;
+        } else {
+          dragTargetId = null;
+        }
+      });
+
+      const finishPointerDrag = (event) => {
+        if (!pointerDragActive) return;
+        pointerDragActive = false;
+        li.classList.remove("is-dragging");
+        try {
+          li.releasePointerCapture?.(event.pointerId);
+        } catch {
+          // Ignore
+        }
+        els.layoutOrderList
+          .querySelectorAll(".is-drop-target")
+          .forEach((el) => el.classList.remove("is-drop-target"));
+        const target = dragTargetId;
+        draggedPanelId = null;
+        dragTargetId = null;
+        if (target && target !== id) {
+          reorderPanelBefore(id, target);
         }
       };
-      li.addEventListener("pointerup", clearLongPress);
-      li.addEventListener("pointercancel", clearLongPress);
-      li.addEventListener("pointerleave", clearLongPress);
 
-      li.addEventListener("click", () => {
-        if (isLocked || longPressTriggered) {
-          longPressTriggered = false;
-          return;
-        }
-        togglePanelVisibility(id, hiddenReaderPanels.has(id));
-      });
+      li.addEventListener("pointerup", finishPointerDrag);
+      li.addEventListener("pointercancel", finishPointerDrag);
 
       // Keyboard accessibility: Enter/Space toggles visibility, ArrowUp/Down reorders
       li.addEventListener("keydown", (event) => {
@@ -309,36 +366,6 @@ export function initApp(doc = document, win = window, options = {}) {
           event.preventDefault();
           togglePanelVisibility(id, hiddenReaderPanels.has(id));
         }
-      });
-
-      // HTML5 Drag & Drop reordering
-      li.addEventListener("dragstart", (event) => {
-        clearLongPress();
-        draggedPanelId = id;
-        li.classList.add("is-dragging");
-        event.dataTransfer?.setData("text/plain", id);
-      });
-      li.addEventListener("dragend", () => {
-        draggedPanelId = null;
-        li.classList.remove("is-dragging");
-        els.layoutOrderList
-          .querySelectorAll(".is-drop-target")
-          .forEach((el) => el.classList.remove("is-drop-target"));
-      });
-      li.addEventListener("dragover", (event) => {
-        event.preventDefault();
-        if (draggedPanelId && draggedPanelId !== id) {
-          li.classList.add("is-drop-target");
-        }
-      });
-      li.addEventListener("dragleave", () => {
-        li.classList.remove("is-drop-target");
-      });
-      li.addEventListener("drop", (event) => {
-        event.preventDefault();
-        li.classList.remove("is-drop-target");
-        const sourceId = draggedPanelId || event.dataTransfer?.getData("text/plain");
-        reorderPanelBefore(sourceId, id);
       });
 
       els.layoutOrderList.appendChild(li);
@@ -1046,6 +1073,20 @@ export function initApp(doc = document, win = window, options = {}) {
     });
   }
 
+  function focusReaderStageSmooth() {
+    const stage = els.readerScreen?.querySelector(".reader-stage");
+    if (!stage) return;
+    stage.classList.remove("is-refocusing");
+    void stage.offsetWidth;
+    stage.classList.add("is-refocusing");
+    try {
+      stage.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } catch {
+      // Ignore in non-scrolling DOM test harnesses
+    }
+    win.setTimeout(() => stage.classList.remove("is-refocusing"), 420);
+  }
+
   async function handleStart(forceStartIndex = null) {
     const text = els.userInput.value;
     if (!text.trim()) {
@@ -1064,6 +1105,7 @@ export function initApp(doc = document, win = window, options = {}) {
       if (!timerGuard.isCurrent(token)) return;
       showScreen("reader");
       applySnapshot(snap);
+      focusReaderStageSmooth();
       void refreshBookmarks();
       if (snap.state?.kind === "countdown") {
         scheduleCountdown(token);
@@ -1077,15 +1119,26 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handlePauseToggle() {
     if (currentStateKind === "playing" || currentStateKind === "countdown") {
+      const viewport = els.readerScreen?.querySelector(".rsvp-viewport");
+      const prevTop = viewport?.getBoundingClientRect?.().top ?? null;
       const token = timerGuard.nextToken();
       const snap = await invoke("pause_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
+      // Keep the reading stage anchored at the exact same vertical spot on screen when pausing
+      if (prevTop !== null && viewport?.getBoundingClientRect) {
+        const nextTop = viewport.getBoundingClientRect().top;
+        const deltaY = nextTop - prevTop;
+        if (Math.abs(deltaY) > 1) {
+          win.scrollBy?.(0, deltaY);
+        }
+      }
     } else if (currentStateKind === "paused") {
       const token = timerGuard.nextToken();
       const snap = await invoke("resume_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
+      focusReaderStageSmooth();
       if (snap.state?.kind === "countdown") {
         scheduleCountdown(token);
       } else if (snap.state?.kind === "playing") {
@@ -1212,6 +1265,9 @@ export function initApp(doc = document, win = window, options = {}) {
 
   els.clearTextBtn.addEventListener("click", () => {
     els.userInput.value = "";
+    if (els.sourceUrlInput) els.sourceUrlInput.value = "";
+    pendingArxivId = null;
+    els.arxivBanner?.classList.add("hidden");
     showError("");
   });
 
@@ -1372,13 +1428,107 @@ export function initApp(doc = document, win = window, options = {}) {
   els.startBtn.addEventListener("click", () => void handleStart());
   els.pauseBtn.addEventListener("click", () => void handlePauseToggle());
   els.stopBtn.addEventListener("click", () => void handleStop());
-  els.progressTrack?.addEventListener("click", (event) => {
+  function attachPointerCaptureRange(rangeEl, onValueChange) {
+    if (!rangeEl) return;
+    let dragging = false;
+    const updateFromClientX = (clientX) => {
+      const rect = rangeEl.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const min = Number(rangeEl.min || 50);
+      const max = Number(rangeEl.max || 1500);
+      const step = Number(rangeEl.step || 10);
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const raw = min + ratio * (max - min);
+      const snapped = Math.min(max, Math.max(min, Math.round(raw / step) * step));
+      if (String(snapped) !== String(rangeEl.value)) {
+        rangeEl.value = String(snapped);
+        onValueChange(snapped);
+      }
+    };
+    rangeEl.addEventListener("pointerdown", (event) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      dragging = true;
+      try {
+        rangeEl.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore
+      }
+      updateFromClientX(event.clientX);
+    });
+    rangeEl.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      updateFromClientX(event.clientX);
+    });
+    const endDrag = (event) => {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        rangeEl.releasePointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore
+      }
+    };
+    rangeEl.addEventListener("pointerup", endDrag);
+    rangeEl.addEventListener("pointercancel", endDrag);
+  }
+
+  let progressDragging = false;
+  let lastScrubbedIdx = -1;
+  const seekProgressFromClientX = (clientX) => {
+    if (currentTotalTokens <= 1 || !els.progressTrack) return;
+    const rect = els.progressTrack.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const targetIdx = Math.round(ratio * (currentTotalTokens - 1));
+    if (targetIdx !== lastScrubbedIdx) {
+      lastScrubbedIdx = targetIdx;
+      updateProgress(targetIdx, currentTotalTokens);
+      void handleJumpToIndex(targetIdx);
+    }
+  };
+  els.progressTrack?.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
     if (currentTotalTokens <= 1) return;
+    progressDragging = true;
+    lastScrubbedIdx = -1;
+    try {
+      els.progressTrack.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore
+    }
+    seekProgressFromClientX(event.clientX);
+  });
+  els.progressTrack?.addEventListener("pointermove", (event) => {
+    if (!progressDragging) return;
+    seekProgressFromClientX(event.clientX);
+  });
+  const endProgressDrag = (event) => {
+    if (!progressDragging) return;
+    progressDragging = false;
+    lastScrubbedIdx = -1;
+    try {
+      els.progressTrack?.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+  els.progressTrack?.addEventListener("pointerup", endProgressDrag);
+  els.progressTrack?.addEventListener("pointercancel", endProgressDrag);
+  els.progressTrack?.addEventListener("click", (event) => {
+    if (progressDragging || currentTotalTokens <= 1) return;
     const rect = els.progressTrack.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
     const targetIdx = Math.round(ratio * (currentTotalTokens - 1));
     void handleJumpToIndex(targetIdx);
+  });
+
+  attachPointerCaptureRange(els.wpmSlider, (val) => {
+    syncWpmUi(val);
+    void persistPreferences();
+  });
+  attachPointerCaptureRange(els.readerWpmSlider, (val) => {
+    void handleLiveWpmChange(val);
   });
 
   els.stepParaBackBtn?.addEventListener("click", () => void handleStep(-1, "paragraph"));

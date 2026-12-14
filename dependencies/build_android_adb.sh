@@ -68,15 +68,27 @@ if [ ! -d "$NDK_HOME" ] || [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
   sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;$NDK_VER"
 fi
 
-# 5. Build ARM64 debug APK
+# Helper: run intensive build commands with highest allowed CPU & I/O priority
+run_high_priority() {
+  local cmd=("$@")
+  if command -v ionice >/dev/null 2>&1; then
+    cmd=(ionice -c 2 -n 0 "${cmd[@]}")
+  fi
+  if command -v nice >/dev/null 2>&1 && nice -n -20 true >/dev/null 2>&1; then
+    cmd=(nice -n -20 "${cmd[@]}")
+  fi
+  "${cmd[@]}"
+}
+
+# 5. Build ARM64 debug APK (16KB page-size aligned via .cargo/config.toml)
 cd "$REPO_ROOT/src-tauri"
 if [ ! -d "gen/android" ]; then
   echo "==> Initializing Tauri Android project..."
-  cargo tauri android init --ci
+  run_high_priority cargo tauri android init --ci
 fi
 
-echo "==> Building Android ARM64 debug APK..."
-cargo tauri android build --apk --debug --target aarch64
+echo "==> Building Android ARM64 debug APK (16KB aligned)..."
+run_high_priority cargo tauri android build --apk --debug --target aarch64
 
 APK_PATH="$(find "$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -n 1)"
 if [ -z "$APK_PATH" ]; then

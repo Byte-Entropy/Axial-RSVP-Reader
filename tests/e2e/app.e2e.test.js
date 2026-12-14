@@ -320,12 +320,14 @@ test("E2E: theme toggle, graph hide/show, and theatre mode activation/deactivati
   try {
     const doc = win.document;
 
-    // 1. Dark theme by default; toggling switches to light and persists
+    // 1. Dark theme by default; toggling switches to light and persists (crisp SVG + text label)
     assert.equal(doc.documentElement.getAttribute("data-theme"), "dark");
-    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "☼ Light");
+    assert.equal(doc.getElementById("theme-toggle-btn").textContent.trim(), "Light");
+    assert.ok(doc.getElementById("theme-toggle-btn").querySelector("svg"));
     doc.getElementById("theme-toggle-btn").click();
     assert.equal(doc.documentElement.getAttribute("data-theme"), "light");
-    assert.equal(doc.getElementById("theme-toggle-btn").textContent, "☽ Dark");
+    assert.equal(doc.getElementById("theme-toggle-btn").textContent.trim(), "Dark");
+    assert.ok(doc.getElementById("theme-toggle-btn").querySelector("svg"));
 
     // 2. Toggle graph hidden -> hides #speed-chart-body and updates aria-expanded
     const chartBtn = doc.getElementById("toggle-chart-btn");
@@ -449,19 +451,19 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="controls"]').style.order, "1");
     assert.equal(doc.querySelector('#reader-screen [data-panel-id="stage"]').style.order, "2");
 
-    // Outline & chart start crossed out (hidden); clicking uncrosses & unhides them
+    // Outline & chart start crossed out (hidden); clicking their eye toggle uncrosses & unhides them
     assert.ok(doc.getElementById("outline-card").classList.contains("panel-hidden"));
     assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     const outlineRow = doc.querySelector('#layout-order-list [data-panel-id="outline"]');
     assert.ok(outlineRow.classList.contains("is-crossed"));
-    outlineRow.click();
+    outlineRow.querySelector(".layout-eye-btn").click();
     assert.ok(!doc.getElementById("outline-card").classList.contains("panel-hidden"));
 
     const chartRow = doc.querySelector('#layout-order-list [data-panel-id="chart"]');
     assert.ok(chartRow.classList.contains("is-crossed"));
-    chartRow.click();
+    chartRow.querySelector(".layout-eye-btn").click();
     assert.ok(!doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
-    chartRow.click();
+    doc.querySelector('#layout-order-list [data-panel-id="chart"] .layout-eye-btn').click();
     assert.ok(doc.querySelector('#reader-screen [data-panel-id="chart"]').classList.contains("panel-hidden"));
     doc.getElementById("layout-close-btn").click();
 

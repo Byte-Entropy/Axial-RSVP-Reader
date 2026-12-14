@@ -1,0 +1,6 @@
+# Ensure Android shared libraries are 16KB page-size aligned (Android 15+ requirement)
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
