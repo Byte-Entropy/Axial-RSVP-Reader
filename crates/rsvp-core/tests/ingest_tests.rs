@@ -168,3 +168,34 @@ References
     assert!(cleaned.contains("First page body content here."));
     assert!(cleaned.contains("Third page body content here."));
 }
+
+#[test]
+fn pdf_line_unwrapping_dehyphenates_and_detects_arxiv_id() {
+    use rsvp_core::ingest::detect_arxiv_id_in_pdf;
+
+    let raw = "\
+Abstract
+The dominant trans-
+former architecture scales cleanly
+across long sequences.
+
+1 Introduction
+Recurrent models are slow.";
+
+    let cleaned = denoise_pdf_text(raw);
+    assert!(cleaned.contains("# Abstract"), "expected heading promotion: {cleaned}");
+    assert!(
+        cleaned.contains("The dominant transformer architecture scales cleanly across long sequences."),
+        "expected de-hyphenation and unwrapped lines: {cleaned}"
+    );
+    assert!(cleaned.contains("# 1 Introduction"));
+
+    assert_eq!(
+        detect_arxiv_id_in_pdf("1706.03762.pdf", "hello").as_deref(),
+        Some("1706.03762")
+    );
+    assert_eq!(
+        detect_arxiv_id_in_pdf("paper.pdf", "arXiv:2401.12345v2 [cs.CL]").as_deref(),
+        Some("2401.12345v2")
+    );
+}

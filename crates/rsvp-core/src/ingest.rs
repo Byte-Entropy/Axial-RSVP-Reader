@@ -11,6 +11,8 @@ pub struct ParsedDocument {
     pub title: Option<String>,
     pub format: String,
     pub text: String,
+    #[serde(default)]
+    pub detected_arxiv_id: Option<String>,
 }
 
 /// Parses a local file into clean Markdown-structured prose suitable for RSVP streaming.
@@ -28,6 +30,7 @@ pub fn parse_file(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String
                 title: Some(filename.to_string()),
                 format: "txt".to_string(),
                 text,
+                detected_arxiv_id: None,
             })
         }
         "md" | "markdown" => {
@@ -55,7 +58,7 @@ pub fn parse_file(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String
             let raw = String::from_utf8_lossy(bytes);
             Ok(parse_rtf(&raw))
         }
-        "pdf" => parse_pdf(bytes),
+        "pdf" => parse_pdf(filename, bytes),
         "mobi" | "azw" | "azw3" => parse_mobi(bytes),
         other => Err(format!("Unsupported file format '.{other}'")),
     }
@@ -102,6 +105,7 @@ pub fn parse_markdown(raw: &str) -> ParsedDocument {
         title,
         format: "markdown".to_string(),
         text: out.join("\n"),
+        detected_arxiv_id: None,
     }
 }
 
@@ -218,6 +222,7 @@ pub fn parse_latex(raw: &str) -> ParsedDocument {
         title,
         format: "latex".to_string(),
         text: out.join("\n"),
+        detected_arxiv_id: None,
     }
 }
 
@@ -417,6 +422,7 @@ pub fn parse_html(raw: &str) -> ParsedDocument {
         title,
         format: "html".to_string(),
         text: final_lines.join("\n").trim().to_string(),
+        detected_arxiv_id: None,
     }
 }
 
@@ -604,6 +610,7 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
         title,
         format: "epub".to_string(),
         text: chapters.join("\n\n"),
+        detected_arxiv_id: None,
     })
 }
 
@@ -717,6 +724,7 @@ pub fn parse_docx(bytes: &[u8]) -> Result<ParsedDocument, String> {
         title,
         format: "docx".to_string(),
         text: paragraphs.join("\n\n"),
+        detected_arxiv_id: None,
     })
 }
 
@@ -817,12 +825,57 @@ pub fn parse_rtf(raw: &str) -> ParsedDocument {
         title: None,
         format: "rtf".to_string(),
         text: cleaned,
+        detected_arxiv_id: None,
     }
 }
 
-pub fn parse_pdf(bytes: &[u8]) -> Result<ParsedDocument, String> {
+pub fn detect_arxiv_id_in_pdf(filename: &str, raw_text: &str) -> Option<String> {
+    // 1. Check filename stem (e.g. 1706.03762.pdf or 1706.03762v7.pdf)
+    let stem = filename
+        .rsplit('/')
+        .next()
+        .unwrap_or(filename)
+        .rsplit('\\')
+        .next()
+        .unwrap_or(filename)
+        .strip_suffix(".pdf")
+        .or_else(|| filename.strip_suffix(".PDF"))
+        .unwrap_or(filename);
+    if is_bare_arxiv_id(stem) {
+        return Some(stem.to_string());
+    }
+
+    // 2. Scan first ~3000 chars of extracted PDF text for `arXiv:YYMM.NNNNN[vN]`
+    let prefix: String = raw_text.chars().take(3000).collect();
+    let lower = prefix.to_ascii_lowercase();
+    if let Some(pos) = lower.find("arxiv:") {
+        let tail = &prefix[pos + "arxiv:".len()..];
+        let cand: String = tail
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.')
+            .collect();
+        if is_bare_arxiv_id(&cand) {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn is_bare_arxiv_id(s: &str) -> bool {
+    let core = s.split('v').next().unwrap_or(s);
+    let Some((left, right)) = core.split_once('.') else {
+        return false;
+    };
+    left.len() == 4
+        && left.chars().all(|c| c.is_ascii_digit())
+        && (4..=5).contains(&right.len())
+        && right.chars().all(|c| c.is_ascii_digit())
+}
+
+pub fn parse_pdf(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {
     let raw = pdf_extract::extract_text_from_mem(bytes)
         .map_err(|e| format!("Failed to extract text from PDF: {e}"))?;
+    let detected_arxiv_id = detect_arxiv_id_in_pdf(filename, &raw);
     let denoised = denoise_pdf_text(&raw);
     if denoised.trim().is_empty() {
         return Err("PDF contains no extractable text (it may be scanned images)".to_string());
@@ -831,12 +884,39 @@ pub fn parse_pdf(bytes: &[u8]) -> Result<ParsedDocument, String> {
         title: None,
         format: "pdf".to_string(),
         text: denoised,
+        detected_arxiv_id,
     })
 }
 
+fn is_pdf_heading_line(line: &str) -> bool {
+    let t = line.trim();
+    if t.is_empty() || t.len() > 80 || t.ends_with('.') {
+        return false;
+    }
+    let lower = t.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "abstract" | "introduction" | "background" | "methods" | "methodology" | "results" | "discussion" | "conclusion" | "conclusions" | "acknowledgments" | "acknowledgements"
+    ) {
+        return true;
+    }
+    // Numbered section like "1 Introduction" or "2.1 Scaled Dot-Product Attention"
+    let mut parts = t.splitn(2, ' ');
+    let Some(first) = parts.next() else {
+        return false;
+    };
+    let Some(rest) = parts.next() else {
+        return false;
+    };
+    let is_sec_num = !first.is_empty()
+        && first.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && first.chars().any(|c| c.is_ascii_digit());
+    is_sec_num && rest.chars().next().is_some_and(|c| c.is_uppercase())
+}
+
 /// Strips repeated running headers/footers (lines occurring >= 3 times),
-/// standalone page numbers, arXiv/conference boilerplate (e.g. Google attribution,
-/// Equal contribution footnotes, arXiv side stamps), and trailing References/Bibliography sections.
+/// standalone page numbers, arXiv/conference boilerplate, and trailing References,
+/// then unwraps hard PDF line breaks and de-hyphenates wrapped words (`trans-\nformer`).
 pub fn denoise_pdf_text(raw: &str) -> String {
     let lines: Vec<&str> = raw.lines().map(str::trim).collect();
     let mut freq: HashMap<&str, usize> = HashMap::new();
@@ -846,7 +926,7 @@ pub fn denoise_pdf_text(raw: &str) -> String {
         }
     }
 
-    let mut out = Vec::new();
+    let mut filtered = Vec::new();
     let mut skipping_attribution = false;
     for &line in &lines {
         let lower = line.to_ascii_lowercase();
@@ -876,10 +956,48 @@ pub fn denoise_pdf_text(raw: &str) -> String {
         if freq.get(line).copied().unwrap_or(0) >= 3 {
             continue; // repeated running header/footer
         }
-        out.push(line);
+        filtered.push(line);
     }
 
-    out.join("\n").trim().to_string()
+    // Line-unwrapping & de-hyphenation pass
+    let mut blocks: Vec<String> = Vec::new();
+    let mut current = String::new();
+
+    for line in filtered {
+        if line.is_empty() {
+            if !current.is_empty() {
+                blocks.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+
+        if is_pdf_heading_line(line) {
+            if !current.is_empty() {
+                blocks.push(std::mem::take(&mut current));
+            }
+            blocks.push(format!("# {line}"));
+            continue;
+        }
+
+        if current.is_empty() {
+            current.push_str(line);
+        } else if current.ends_with('-')
+            && line.chars().next().is_some_and(|c| c.is_lowercase())
+        {
+            // De-hyphenate wrapped word: "trans-" + "former" -> "transformer"
+            current.pop();
+            current.push_str(line);
+        } else {
+            current.push(' ');
+            current.push_str(line);
+        }
+    }
+
+    if !current.is_empty() {
+        blocks.push(current);
+    }
+
+    blocks.join("\n\n").trim().to_string()
 }
 
 /// Lightweight DRM-free PalmDOC / MOBI extractor (supports uncompressed & PalmDOC LZ77).

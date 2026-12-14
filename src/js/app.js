@@ -21,6 +21,10 @@ export function initApp(doc = document, win = window, options = {}) {
     feedTitle: doc.getElementById("feed-title"),
     feedList: doc.getElementById("feed-list"),
     closeFeedBtn: doc.getElementById("close-feed-btn"),
+    arxivBanner: doc.getElementById("arxiv-banner"),
+    arxivBannerText: doc.getElementById("arxiv-banner-text"),
+    arxivFetchBtn: doc.getElementById("arxiv-fetch-btn"),
+    arxivDismissBtn: doc.getElementById("arxiv-dismiss-btn"),
     userInput: doc.getElementById("user-input"),
     fileInput: doc.getElementById("file-input"),
     clearTextBtn: doc.getElementById("clear-text-btn"),
@@ -472,10 +476,24 @@ export function initApp(doc = document, win = window, options = {}) {
     showError("");
   });
 
+  let pendingArxivId = null;
+
+  function showArxivBanner(arxivId) {
+    pendingArxivId = arxivId || null;
+    if (!els.arxivBanner) return;
+    if (!pendingArxivId) {
+      els.arxivBanner.classList.add("hidden");
+      return;
+    }
+    els.arxivBannerText.textContent = `arXiv paper ${pendingArxivId} detected — load clean HTML5 version instead?`;
+    els.arxivBanner.classList.remove("hidden");
+  }
+
   async function ingestUploadedFile(file) {
     if (!file) return;
     try {
       showError("");
+      showArxivBanner(null);
       const buf = await file.arrayBuffer();
       const bytes = Array.from(new Uint8Array(buf));
       const docResult = await invoke("ingest_file", {
@@ -484,10 +502,23 @@ export function initApp(doc = document, win = window, options = {}) {
       });
       els.userInput.value = docResult.text;
       els.headerStatus.textContent = `Loaded ${docResult.format.toUpperCase()}`;
+      if (docResult.detected_arxiv_id) {
+        showArxivBanner(docResult.detected_arxiv_id);
+      }
     } catch (err) {
       showError(String(err));
     }
   }
+
+  els.arxivFetchBtn?.addEventListener("click", () => {
+    if (!pendingArxivId) return;
+    const id = pendingArxivId;
+    showArxivBanner(null);
+    if (els.sourceUrlInput) els.sourceUrlInput.value = id;
+    void handleFetchSource(id);
+  });
+
+  els.arxivDismissBtn?.addEventListener("click", () => showArxivBanner(null));
 
   async function handleFetchSource(rawSource) {
     const query = (rawSource ?? els.sourceUrlInput?.value ?? "").trim();
