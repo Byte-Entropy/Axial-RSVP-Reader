@@ -140,7 +140,10 @@ export function initApp(doc = document, win = window, options = {}) {
         for (const tok of sentenceTokens) {
           const btn = doc.createElement("button");
           btn.type = "button";
-          btn.className = tok.is_current ? "preview-word is-current" : "preview-word";
+          const classes = ["preview-word"];
+          if (tok.is_current) classes.push("is-current");
+          if (tok.is_math) classes.push("is-math");
+          btn.className = classes.join(" ");
           btn.dataset.index = String(tok.index);
           btn.textContent = tok.text;
           btn.addEventListener("click", () => void handleJumpToIndex(tok.index));
@@ -526,11 +529,19 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.state?.kind === "paused",
       snap.current_sentence_tokens
     );
-    if (snap.state?.kind === "paused" && snap.current_word) {
-      const left = snap.current_left ?? "";
-      const focal = snap.current_focal || snap.current_word;
-      const right = snap.current_right ?? "";
-      setWordText(left, focal, right, orpEnabled);
+    if (snap.state?.kind === "paused") {
+      const isCard =
+        snap.current_kind === "math_card" ||
+        snap.current_kind === "table_card" ||
+        snap.current_kind === "section_checkpoint";
+      if (isCard) {
+        showQuarantineCard(snap.current_card_title, snap.current_card_body);
+      } else if (snap.current_word) {
+        const left = snap.current_left ?? "";
+        const focal = snap.current_focal || snap.current_word;
+        const right = snap.current_right ?? "";
+        setWordText(left, focal, right, orpEnabled);
+      }
     }
   }
 
@@ -553,11 +564,19 @@ export function initApp(doc = document, win = window, options = {}) {
       snap.state?.kind === "paused",
       snap.current_sentence_tokens
     );
-    if (snap.state?.kind === "paused" && snap.current_word) {
-      const left = snap.current_left ?? "";
-      const focal = snap.current_focal || snap.current_word;
-      const right = snap.current_right ?? "";
-      setWordText(left, focal, right, orpEnabled);
+    if (snap.state?.kind === "paused") {
+      const isCard =
+        snap.current_kind === "math_card" ||
+        snap.current_kind === "table_card" ||
+        snap.current_kind === "section_checkpoint";
+      if (isCard) {
+        showQuarantineCard(snap.current_card_title, snap.current_card_body);
+      } else if (snap.current_word) {
+        const left = snap.current_left ?? "";
+        const focal = snap.current_focal || snap.current_word;
+        const right = snap.current_right ?? "";
+        setWordText(left, focal, right, orpEnabled);
+      }
     }
   }
 

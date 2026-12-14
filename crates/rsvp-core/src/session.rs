@@ -50,6 +50,8 @@ pub struct SentenceWordSpan {
     pub index: usize,
     pub text: String,
     pub is_current: bool,
+    #[serde(default)]
+    pub is_math: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -70,6 +72,9 @@ pub struct SessionSnapshot {
     pub current_left: String,
     pub current_focal: String,
     pub current_right: String,
+    pub current_kind: TokenKind,
+    pub current_card_title: Option<String>,
+    pub current_card_body: Option<String>,
     pub section_path: Option<String>,
     pub current_sentence: Option<String>,
     pub current_sentence_tokens: Vec<SentenceWordSpan>,
@@ -146,8 +151,24 @@ impl ReaderSession {
         while i < self.tokens.len() {
             let t = &self.tokens[i];
             if t.sentence_idx != s_idx
-                || !matches!(t.kind, TokenKind::Word | TokenKind::CitationBadge)
+                || !matches!(
+                    t.kind,
+                    TokenKind::Word
+                        | TokenKind::CitationBadge
+                        | TokenKind::MathCard
+                        | TokenKind::TableCard
+                )
             {
+                i += 1;
+                continue;
+            }
+            if matches!(t.kind, TokenKind::MathCard | TokenKind::TableCard) {
+                spans.push(SentenceWordSpan {
+                    index: i,
+                    text: t.text.clone(),
+                    is_current: i == token_idx,
+                    is_math: true,
+                });
                 i += 1;
                 continue;
             }
@@ -178,6 +199,7 @@ impl ReaderSession {
                 index: start_idx,
                 text: combined,
                 is_current,
+                is_math: false,
             });
         }
         spans
@@ -582,6 +604,9 @@ impl ReaderSession {
             current_left,
             current_focal,
             current_right,
+            current_kind: current_tok.map(|t| t.kind).unwrap_or(TokenKind::Word),
+            current_card_title: current_tok.and_then(|t| t.card_title.clone()),
+            current_card_body: current_tok.and_then(|t| t.card_body.clone()),
             section_path,
             current_sentence,
             current_sentence_tokens,

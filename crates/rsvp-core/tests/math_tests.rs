@@ -24,11 +24,39 @@ fn tokenizer_renders_short_inline_math_and_quarantines_long_inline_math() {
         .filter(|t| t.kind == TokenKind::MathCard)
         .collect();
     assert_eq!(math_cards.len(), 1, "expected long inline math quarantined");
-    assert!(math_cards[0]
-        .card_body
-        .as_deref()
-        .unwrap()
-        .contains("\\int_0^\\infty"));
+    let body = math_cards[0].card_body.as_deref().unwrap();
+    assert!(body.contains("Δ") && body.contains("∫₀"), "expected rendered Unicode math, got: {body}");
+}
+
+#[test]
+fn display_math_card_renders_unicode_and_appears_as_pill_in_sentence_preview() {
+    use rsvp_core::session::ReaderSession;
+
+    let mut session = ReaderSession::new();
+    session
+        .start(
+            "These equations yield $$\\Delta T_c = \\frac{\\alpha}{2} \\int_0^\\infty \\sinh(\\omega) d\\omega$$, which remains invariant.",
+            300,
+            0,
+        )
+        .unwrap();
+
+    let snap = session.snapshot();
+    let preview = snap.current_sentence.unwrap();
+    assert!(preview.contains("[Math]"), "expected [Math] pill in preview: {preview}");
+    let math_span = snap
+        .current_sentence_tokens
+        .iter()
+        .find(|s| s.is_math)
+        .expect("expected clickable math span");
+    assert_eq!(math_span.text, "[Math]");
+
+    let jumped = session.jump_to_index(math_span.index);
+    let body = jumped.current_card_body.unwrap();
+    assert!(body.contains("Δ"), "got: {body}");
+    assert!(body.contains("(α) / (2)"), "got: {body}");
+    assert!(body.contains("∫₀"), "got: {body}");
+    assert!(body.contains("sinh(ω)"), "got: {body}");
 }
 
 #[test]
