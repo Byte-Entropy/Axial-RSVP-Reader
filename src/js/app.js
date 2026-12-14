@@ -53,6 +53,12 @@ export function initApp(doc = document, win = window, options = {}) {
     quarantineCard: doc.getElementById("quarantine-card"),
     quarantineTitle: doc.getElementById("quarantine-title"),
     quarantineBody: doc.getElementById("quarantine-body"),
+    summaryCard: doc.getElementById("summary-card"),
+    statWords: doc.getElementById("stat-words"),
+    statAvgWpm: doc.getElementById("stat-avg-wpm"),
+    statElapsed: doc.getElementById("stat-elapsed"),
+    summaryRestartBtn: doc.getElementById("summary-restart-btn"),
+    summaryLibraryBtn: doc.getElementById("summary-library-btn"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
     pausedSentencePreview: doc.getElementById("paused-sentence-preview"),
     stepParaBackBtn: doc.getElementById("step-para-back-btn"),
@@ -76,6 +82,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentStateKind = "idle";
   let currentTotalTokens = 0;
   let currentTargetWpm = 260;
+  let standardWpm = 260;
+  let scientificWpm = 260;
   let orpEnabled = true;
   let currentTheme = "dark";
   let showSpeedChart = true;
@@ -164,8 +172,24 @@ export function initApp(doc = document, win = window, options = {}) {
     els.readerScreen.classList.toggle("active", isReader);
   }
 
+  function isScientificModeActive() {
+    return Boolean(
+      els.toggleNoiseFilter?.checked ||
+        els.togglePhraseChunk?.checked ||
+        els.toggleSplitLong?.checked
+    );
+  }
+
+  function formatElapsed(ms) {
+    const totalSecs = Math.max(0, Math.round((ms || 0) / 1000));
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+  }
+
   function setWordText(left, focal, right, useOrpLayout = false, isCitationBadge = false) {
     if (els.quarantineCard) els.quarantineCard.classList.add("hidden");
+    if (els.summaryCard) els.summaryCard.classList.add("hidden");
     els.wordDisplay.classList.remove("hidden");
     els.wordDisplay.classList.toggle("orp-mode", Boolean(useOrpLayout) && !isCitationBadge);
     els.wordDisplay.classList.toggle("citation-badge", Boolean(isCitationBadge));
@@ -176,10 +200,21 @@ export function initApp(doc = document, win = window, options = {}) {
 
   function showQuarantineCard(title, body) {
     if (!els.quarantineCard) return;
+    if (els.summaryCard) els.summaryCard.classList.add("hidden");
     els.wordDisplay.classList.add("hidden");
     els.quarantineTitle.textContent = title || "Paused";
     els.quarantineBody.textContent = body || "";
     els.quarantineCard.classList.remove("hidden");
+  }
+
+  function showSummaryCard(stats) {
+    if (!els.summaryCard) return;
+    if (els.quarantineCard) els.quarantineCard.classList.add("hidden");
+    els.wordDisplay.classList.add("hidden");
+    if (els.statWords) els.statWords.textContent = String(stats?.words_read ?? 0);
+    if (els.statAvgWpm) els.statAvgWpm.textContent = String(stats?.average_wpm ?? currentTargetWpm);
+    if (els.statElapsed) els.statElapsed.textContent = formatElapsed(stats?.elapsed_ms ?? 0);
+    els.summaryCard.classList.remove("hidden");
   }
 
   function updateChart() {
@@ -239,15 +274,21 @@ export function initApp(doc = document, win = window, options = {}) {
       }
     } else if (currentStateKind === "finished") {
       els.pauseBtn.textContent = "Pause";
-      setWordText("", "Done!", "", false);
+      showSummaryCard(snap.stats);
     } else {
       els.pauseBtn.textContent = "Pause";
     }
   }
 
   function readPreferencesFromUi() {
+    const wpm = sanitizeWpm(els.wpmInput.value);
+    if (isScientificModeActive()) {
+      scientificWpm = wpm;
+    } else {
+      standardWpm = wpm;
+    }
     return {
-      wpm: sanitizeWpm(els.wpmInput.value),
+      wpm,
       orp_enabled: Boolean(els.toggleOrp?.checked ?? true),
       soft_start_enabled: Boolean(els.toggleSoftStart?.checked ?? true),
       punctuation_pacing_enabled: Boolean(els.togglePunctuation?.checked ?? true),
@@ -259,6 +300,8 @@ export function initApp(doc = document, win = window, options = {}) {
       split_long_words_enabled: Boolean(els.toggleSplitLong?.checked ?? false),
       font_scale: els.fontScaleSelect?.value ?? "default",
       countdown_seconds: Number.parseInt(els.countdownSelect?.value ?? "3", 10) || 0,
+      standard_wpm: standardWpm,
+      scientific_wpm: scientificWpm,
     };
   }
 
@@ -272,6 +315,8 @@ export function initApp(doc = document, win = window, options = {}) {
     const cfg = await invoke("load_config");
     const prefs = cfg?.preferences ?? {};
     const wpm = sanitizeWpm(prefs.wpm ?? 260);
+    standardWpm = sanitizeWpm(prefs.standard_wpm ?? wpm);
+    scientificWpm = sanitizeWpm(prefs.scientific_wpm ?? wpm);
     orpEnabled = prefs.orp_enabled ?? true;
     softStartWords = prefs.soft_start_words ?? 15;
     applyTheme(prefs.theme ?? "dark");
@@ -401,7 +446,7 @@ export function initApp(doc = document, win = window, options = {}) {
     });
   }
 
-  async function handleStart() {
+  async function handleStart(forceStartIndex = null) {
     const text = els.userInput.value;
     if (!text.trim()) {
       showError("Please paste or import some text before starting.");
@@ -414,7 +459,8 @@ export function initApp(doc = document, win = window, options = {}) {
     try {
       await persistPreferences();
       const token = timerGuard.nextToken();
-      const snap = await invoke("start_session", { text, wpm });
+      const args = forceStartIndex === null ? { text, wpm } : { text, wpm, start_index: forceStartIndex };
+      const snap = await invoke("start_session", args);
       if (!timerGuard.isCurrent(token)) return;
       showScreen("reader");
       applySnapshot(snap);
@@ -456,6 +502,11 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handleLiveWpmChange(rawWpm) {
     const wpm = sanitizeWpm(rawWpm);
+    if (isScientificModeActive()) {
+      scientificWpm = wpm;
+    } else {
+      standardWpm = wpm;
+    }
     const snap = await invoke("set_wpm", { wpm });
     // Keep current UI state strictly in sync without altering playing/paused state
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
@@ -514,10 +565,21 @@ export function initApp(doc = document, win = window, options = {}) {
   els.wpmInput.addEventListener("input", () => {
     const wpm = sanitizeWpm(els.wpmInput.value);
     els.settingsWpmSlider.value = String(wpm);
+    if (isScientificModeActive()) {
+      scientificWpm = wpm;
+    } else {
+      standardWpm = wpm;
+    }
   });
 
   els.settingsWpmSlider.addEventListener("input", () => {
-    els.wpmInput.value = els.settingsWpmSlider.value;
+    const wpm = sanitizeWpm(els.settingsWpmSlider.value);
+    els.wpmInput.value = String(wpm);
+    if (isScientificModeActive()) {
+      scientificWpm = wpm;
+    } else {
+      standardWpm = wpm;
+    }
   });
 
   els.clearTextBtn.addEventListener("click", () => {
@@ -705,9 +767,18 @@ export function initApp(doc = document, win = window, options = {}) {
   els.toggleOrp?.addEventListener("change", () => void persistPreferences());
   els.toggleSoftStart?.addEventListener("change", () => void persistPreferences());
   els.togglePunctuation?.addEventListener("change", () => void persistPreferences());
-  els.toggleNoiseFilter?.addEventListener("change", () => void persistPreferences());
-  els.togglePhraseChunk?.addEventListener("change", () => void persistPreferences());
-  els.toggleSplitLong?.addEventListener("change", () => void persistPreferences());
+  function handleModeToggleChange() {
+    // Restore remembered WPM for the newly selected mode (Standard vs. Scientific)
+    const targetModeWpm = isScientificModeActive() ? scientificWpm : standardWpm;
+    syncWpmUi(targetModeWpm);
+    void persistPreferences();
+  }
+
+  els.toggleNoiseFilter?.addEventListener("change", handleModeToggleChange);
+  els.togglePhraseChunk?.addEventListener("change", handleModeToggleChange);
+  els.toggleSplitLong?.addEventListener("change", handleModeToggleChange);
+  els.summaryRestartBtn?.addEventListener("click", () => void handleStart(0));
+  els.summaryLibraryBtn?.addEventListener("click", () => void handleStop());
   els.fontScaleSelect?.addEventListener("change", () => {
     applyFontScale(els.fontScaleSelect.value);
     void persistPreferences();

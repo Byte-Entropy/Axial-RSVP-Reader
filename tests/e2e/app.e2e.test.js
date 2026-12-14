@@ -359,3 +359,64 @@ test("E2E: theme toggle, graph hide/show, and theatre mode activation/deactivati
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: per-mode WPM memory and session completion summary card", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-summary-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    const wpmInput = doc.getElementById("wpm-input");
+    const noiseToggle = doc.getElementById("toggle-noise-filter");
+
+    // 1. Set Standard Mode WPM to 600
+    wpmInput.value = "600";
+    wpmInput.dispatchEvent(new win.Event("input"));
+
+    // 2. Switch to Scientific Mode and set its WPM to 380
+    noiseToggle.checked = true;
+    noiseToggle.dispatchEvent(new win.Event("change"));
+    wpmInput.value = "380";
+    wpmInput.dispatchEvent(new win.Event("input"));
+
+    // 3. Switch back to Standard Mode -> restores 600 automatically!
+    noiseToggle.checked = false;
+    noiseToggle.dispatchEvent(new win.Event("change"));
+    assert.equal(wpmInput.value, "600");
+
+    // 4. Switch back to Scientific Mode -> restores 380 automatically!
+    noiseToggle.checked = true;
+    noiseToggle.dispatchEvent(new win.Event("change"));
+    assert.equal(wpmInput.value, "380");
+
+    // 5. Complete a short session -> displays completion summary card with stats
+    doc.getElementById("user-input").value = "One two three";
+    doc.getElementById("countdown-select").value = "0";
+    wpmInput.value = "1200";
+    wpmInput.dispatchEvent(new win.Event("input"));
+    doc.getElementById("start-btn").click();
+
+    await waitFor(
+      () => doc.getElementById("reader-screen").getAttribute("data-state") === "finished",
+      3000
+    );
+    const summaryCard = doc.getElementById("summary-card");
+    assert.ok(!summaryCard.classList.contains("hidden"), "expected summary card visible");
+    assert.equal(doc.getElementById("stat-words").textContent, "3");
+    assert.ok(Number(doc.getElementById("stat-avg-wpm").textContent) > 0);
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

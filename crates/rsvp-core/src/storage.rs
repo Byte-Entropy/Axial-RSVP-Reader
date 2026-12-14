@@ -34,6 +34,10 @@ pub struct UserPreferences {
     pub font_scale: String,
     #[serde(default = "default_countdown_seconds")]
     pub countdown_seconds: u8,
+    #[serde(default = "default_wpm_val")]
+    pub standard_wpm: u32,
+    #[serde(default = "default_wpm_val")]
+    pub scientific_wpm: u32,
 }
 
 fn default_true() -> bool {
@@ -56,6 +60,10 @@ fn default_countdown_seconds() -> u8 {
     3
 }
 
+fn default_wpm_val() -> u32 {
+    DEFAULT_WPM
+}
+
 impl Default for UserPreferences {
     fn default() -> Self {
         Self {
@@ -71,6 +79,8 @@ impl Default for UserPreferences {
             split_long_words_enabled: false,
             font_scale: default_font_scale(),
             countdown_seconds: default_countdown_seconds(),
+            standard_wpm: DEFAULT_WPM,
+            scientific_wpm: DEFAULT_WPM,
         }
     }
 }
