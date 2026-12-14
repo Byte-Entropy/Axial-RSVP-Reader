@@ -30,6 +30,10 @@ pub struct UserPreferences {
     pub phrase_chunking_enabled: bool,
     #[serde(default)]
     pub split_long_words_enabled: bool,
+    #[serde(default = "default_font_scale")]
+    pub font_scale: String,
+    #[serde(default = "default_countdown_seconds")]
+    pub countdown_seconds: u8,
 }
 
 fn default_true() -> bool {
@@ -42,6 +46,14 @@ fn default_soft_start_words() -> usize {
 
 fn default_theme() -> String {
     "dark".to_string()
+}
+
+fn default_font_scale() -> String {
+    "default".to_string()
+}
+
+fn default_countdown_seconds() -> u8 {
+    3
 }
 
 impl Default for UserPreferences {
@@ -57,6 +69,8 @@ impl Default for UserPreferences {
             filter_academic_noise: false,
             phrase_chunking_enabled: false,
             split_long_words_enabled: false,
+            font_scale: default_font_scale(),
+            countdown_seconds: default_countdown_seconds(),
         }
     }
 }

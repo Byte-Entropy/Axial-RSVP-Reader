@@ -118,32 +118,63 @@
           </div>
         </div>
 
-        <div class="toggles-row">
-          <label class="toggle-chip">
-            <input id="toggle-orp" type="checkbox" checked />
-            <span>Visual Anchoring (ORP)</span>
-          </label>
-          <label class="toggle-chip">
-            <input id="toggle-soft-start" type="checkbox" checked />
-            <span>Soft Start Ramp</span>
-          </label>
-          <label class="toggle-chip">
-            <input id="toggle-punctuation" type="checkbox" checked />
-            <span>Punctuation Pacing</span>
-          </label>
-          <label class="toggle-chip">
-            <input id="toggle-noise-filter" type="checkbox" />
-            <span>Filter Citations</span>
-          </label>
-          <label class="toggle-chip">
-            <input id="toggle-phrase-chunk" type="checkbox" />
-            <span>Phrase Chunking</span>
-          </label>
-          <label class="toggle-chip">
-            <input id="toggle-split-long" type="checkbox" />
-            <span>Split Long Words</span>
-          </label>
-        </div>
+        <details class="settings-drawer">
+          <summary class="settings-drawer-summary">
+            <span>Reader Settings &amp; Scientific Options</span>
+            <span class="drawer-chevron" aria-hidden="true">▾</span>
+          </summary>
+
+          <div class="settings-drawer-body">
+            <div class="toggles-row">
+              <label class="toggle-chip">
+                <input id="toggle-orp" type="checkbox" checked />
+                <span>Visual Anchoring (ORP)</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggle-soft-start" type="checkbox" checked />
+                <span>Soft Start Ramp</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggle-punctuation" type="checkbox" checked />
+                <span>Punctuation Pacing</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggle-noise-filter" type="checkbox" />
+                <span>Filter Citations</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggle-phrase-chunk" type="checkbox" />
+                <span>Phrase Chunking</span>
+              </label>
+              <label class="toggle-chip">
+                <input id="toggle-split-long" type="checkbox" />
+                <span>Split Long Words</span>
+              </label>
+            </div>
+
+            <div class="prefs-select-row">
+              <label class="pref-select-field">
+                <span class="section-label">Font Size</span>
+                <select id="font-scale-select" class="select-input">
+                  <option value="compact">Compact</option>
+                  <option value="default" selected>Default</option>
+                  <option value="large">Large</option>
+                  <option value="xlarge">Extra Large</option>
+                </select>
+              </label>
+
+              <label class="pref-select-field">
+                <span class="section-label">Countdown</span>
+                <select id="countdown-select" class="select-input">
+                  <option value="0">0s (Instant)</option>
+                  <option value="1">1s</option>
+                  <option value="2">2s</option>
+                  <option value="3" selected>3s (Default)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </details>
       </section>
 
       <section class="surface-card history-card">

@@ -1,4 +1,5 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
+export const MAX_CHART_WINDOW = 200;
 
 export function buildChartGeometry(samples, targetWpm, width = 360, height = 88) {
   const padX = 10;
@@ -6,7 +7,12 @@ export function buildChartGeometry(samples, targetWpm, width = 360, height = 88)
   const innerW = Math.max(1, width - padX * 2);
   const innerH = Math.max(1, height - padY * 2);
 
-  if (!samples || samples.length === 0) {
+  const windowed =
+    samples && samples.length > MAX_CHART_WINDOW
+      ? samples.slice(samples.length - MAX_CHART_WINDOW)
+      : samples || [];
+
+  if (windowed.length === 0) {
     return {
       points: [],
       polyline: "",
@@ -17,7 +23,7 @@ export function buildChartGeometry(samples, targetWpm, width = 360, height = 88)
     };
   }
 
-  const wpms = samples.map((s) => s.wpm);
+  const wpms = windowed.map((s) => s.wpm);
   const maxWpm = Math.max(targetWpm || 260, ...wpms, 100);
   const minWpm = Math.max(0, Math.min(...wpms, Math.floor(maxWpm * 0.3)));
   const span = Math.max(50, maxWpm - minWpm);
@@ -27,8 +33,8 @@ export function buildChartGeometry(samples, targetWpm, width = 360, height = 88)
     return Number((padY + innerH * (1 - norm)).toFixed(2));
   };
 
-  const count = samples.length;
-  const points = samples.map((s, idx) => {
+  const count = windowed.length;
+  const points = windowed.map((s, idx) => {
     const x =
       count === 1
         ? padX + innerW / 2
@@ -57,47 +63,51 @@ export function buildChartGeometry(samples, targetWpm, width = 360, height = 88)
   };
 }
 
+function ensureChild(svgElement, selector, tag, className) {
+  let el = svgElement.querySelector(selector);
+  if (!el) {
+    el = svgElement.ownerDocument.createElementNS(SVG_NS, tag);
+    el.setAttribute("class", className);
+    svgElement.appendChild(el);
+  }
+  return el;
+}
+
+/**
+ * Updates the inline SVG speed chart in-place (reusing DOM nodes and capping
+ * to a 200-word sliding window so 90,000-word books stay 60fps).
+ */
 export function renderSpeedChart(svgElement, samples, targetWpm) {
   if (!svgElement) return;
   const width = 360;
   const height = 88;
-  svgElement.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  svgElement.innerHTML = "";
+  if (svgElement.getAttribute("viewBox") !== `0 0 ${width} ${height}`) {
+    svgElement.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  }
 
-  const doc = svgElement.ownerDocument;
   const geom = buildChartGeometry(samples, targetWpm, width, height);
 
-  // Target WPM dashed guide line
-  const targetLine = doc.createElementNS(SVG_NS, "line");
-  targetLine.setAttribute("class", "target-line");
+  const targetLine = ensureChild(svgElement, "line.target-line", "line", "target-line");
   targetLine.setAttribute("x1", "10");
   targetLine.setAttribute("x2", String(width - 10));
   targetLine.setAttribute("y1", String(geom.targetY));
   targetLine.setAttribute("y2", String(geom.targetY));
-  svgElement.appendChild(targetLine);
 
-  if (geom.areaPath) {
-    const area = doc.createElementNS(SVG_NS, "path");
-    area.setAttribute("class", "speed-area");
-    area.setAttribute("d", geom.areaPath);
-    svgElement.appendChild(area);
-  }
+  const area = ensureChild(svgElement, "path.speed-area", "path", "speed-area");
+  area.setAttribute("d", geom.areaPath || "");
 
-  if (geom.polyline) {
-    const line = doc.createElementNS(SVG_NS, "polyline");
-    line.setAttribute("class", "speed-line");
-    line.setAttribute("fill", "none");
-    line.setAttribute("points", geom.polyline);
-    svgElement.appendChild(line);
-  }
+  const line = ensureChild(svgElement, "polyline.speed-line", "polyline", "speed-line");
+  line.setAttribute("fill", "none");
+  line.setAttribute("points", geom.polyline || "");
 
+  const dot = ensureChild(svgElement, "circle.speed-dot", "circle", "speed-dot");
   if (geom.points.length > 0) {
     const last = geom.points[geom.points.length - 1];
-    const dot = doc.createElementNS(SVG_NS, "circle");
-    dot.setAttribute("class", "speed-dot");
     dot.setAttribute("cx", String(last.x));
     dot.setAttribute("cy", String(last.y));
     dot.setAttribute("r", "3.2");
-    svgElement.appendChild(dot);
+    dot.style.display = "";
+  } else {
+    dot.style.display = "none";
   }
 }

@@ -9,6 +9,7 @@ pub const COUNTDOWN_SECONDS: u8 = 3;
 pub const LIVE_RAMP_WORDS: usize = 10;
 pub const SPEED_DIP_RATIO: f64 = 0.80;
 pub const SPEED_DIP_RAMP_WORDS: usize = 12;
+pub const MAX_SPEED_SAMPLES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -72,6 +73,7 @@ pub struct ReaderSession {
     pacing: PacingConfig,
     scientific: ScientificConfig,
     orp_enabled: bool,
+    countdown_seconds: u8,
     ramp_from_wpm: u32,
     ramp_step: usize,
     ramp_total_steps: usize,
@@ -97,6 +99,7 @@ impl ReaderSession {
             pacing: PacingConfig::default(),
             scientific: ScientificConfig::default(),
             orp_enabled: false,
+            countdown_seconds: COUNTDOWN_SECONDS,
             ramp_from_wpm: DEFAULT_WPM,
             ramp_step: 0,
             ramp_total_steps: 0,
@@ -162,6 +165,10 @@ impl ReaderSession {
         self.scientific = scientific;
     }
 
+    pub fn set_countdown_seconds(&mut self, secs: u8) {
+        self.countdown_seconds = secs.min(5);
+    }
+
     pub fn raw_text(&self) -> &str {
         &self.raw_text
     }
@@ -198,8 +205,12 @@ impl ReaderSession {
         self.displayed_index = None;
         self.target_wpm = clamped_wpm;
         self.effective_wpm = clamped_wpm;
-        self.state = ReaderState::Countdown {
-            remaining: COUNTDOWN_SECONDS,
+        self.state = if self.countdown_seconds == 0 {
+            ReaderState::Playing
+        } else {
+            ReaderState::Countdown {
+                remaining: self.countdown_seconds,
+            }
         };
         self.init_soft_start_ramp();
         self.speed_samples.clear();
@@ -257,6 +268,9 @@ impl ReaderSession {
         };
 
         self.effective_wpm = eff_wpm;
+        if self.speed_samples.len() >= MAX_SPEED_SAMPLES {
+            self.speed_samples.remove(0);
+        }
         self.speed_samples.push(SpeedSample {
             word_index: current_idx,
             wpm: eff_wpm,
