@@ -1,0 +1,219 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::pacer::{clamp_wpm, DEFAULT_WPM};
+
+pub const MAX_HISTORY: usize = 10;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserPreferences {
+    pub wpm: u32,
+    #[serde(default = "default_true")]
+    pub orp_enabled: bool,
+    #[serde(default = "default_true")]
+    pub soft_start_enabled: bool,
+    #[serde(default = "default_true")]
+    pub punctuation_pacing_enabled: bool,
+    #[serde(default = "default_soft_start_words")]
+    pub soft_start_words: usize,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_soft_start_words() -> usize {
+    15
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            wpm: DEFAULT_WPM,
+            orp_enabled: true,
+            soft_start_enabled: true,
+            punctuation_pacing_enabled: true,
+            soft_start_words: 15,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub id: String,
+    pub filename: String,
+    pub snippet: String,
+    pub index: usize,
+    pub total_words: usize,
+    pub wpm: u32,
+    pub timestamp: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct AppConfig {
+    #[serde(default)]
+    pub preferences: UserPreferences,
+    #[serde(default)]
+    pub history: Vec<HistoryEntry>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Storage {
+    data_dir: PathBuf,
+}
+
+impl Storage {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self { data_dir }
+    }
+
+    fn config_path(&self) -> PathBuf {
+        self.data_dir.join("config.json")
+    }
+
+    fn library_dir(&self) -> PathBuf {
+        self.data_dir.join("library")
+    }
+
+    fn ensure_dirs(&self) -> Result<(), String> {
+        fs::create_dir_all(self.library_dir())
+            .map_err(|e| format!("Failed to create storage directories: {e}"))
+    }
+
+    pub fn hash_text(text: &str) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(text.as_bytes());
+        hex::encode(hasher.finalize())
+    }
+
+    fn make_snippet(text: &str) -> String {
+        let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let chars: Vec<char> = collapsed.chars().collect();
+        if chars.len() > 48 {
+            let prefix: String = chars[..48].iter().collect();
+            format!("{prefix}...")
+        } else {
+            collapsed
+        }
+    }
+
+    fn now_secs() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0)
+    }
+
+    fn write_config_atomic(&self, cfg: &AppConfig) -> Result<(), String> {
+        self.ensure_dirs()?;
+        let json = serde_json::to_string_pretty(cfg)
+            .map_err(|e| format!("Failed to serialize config: {e}"))?;
+        let tmp_path = self.data_dir.join("config.json.tmp");
+        fs::write(&tmp_path, json).map_err(|e| format!("Failed to write temp config: {e}"))?;
+        fs::rename(&tmp_path, self.config_path())
+            .map_err(|e| format!("Failed to commit config.json: {e}"))
+    }
+
+    pub fn load_config(&self) -> AppConfig {
+        let path = self.config_path();
+        if !path.exists() {
+            return AppConfig::default();
+        }
+        match fs::read_to_string(&path) {
+            Ok(raw) => match serde_json::from_str::<AppConfig>(&raw) {
+                Ok(mut cfg) => {
+                    cfg.preferences.wpm = clamp_wpm(cfg.preferences.wpm);
+                    cfg
+                }
+                Err(_) => AppConfig::default(),
+            },
+            Err(_) => AppConfig::default(),
+        }
+    }
+
+    pub fn save_preferences(&self, mut prefs: UserPreferences) -> Result<AppConfig, String> {
+        prefs.wpm = clamp_wpm(prefs.wpm);
+        let mut cfg = self.load_config();
+        cfg.preferences = prefs;
+        self.write_config_atomic(&cfg)?;
+        Ok(cfg)
+    }
+
+    pub fn find_resume_index(&self, text: &str) -> usize {
+        let id = Self::hash_text(text);
+        let cfg = self.load_config();
+        cfg.history
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.index)
+            .unwrap_or(0)
+    }
+
+    pub fn save_to_history(
+        &self,
+        text: &str,
+        wpm: u32,
+        index: usize,
+    ) -> Result<HistoryEntry, String> {
+        self.ensure_dirs()?;
+        let safe_wpm = clamp_wpm(wpm);
+        let total_words = text.split_whitespace().count();
+        let id = Self::hash_text(text);
+        let filename = format!("{id}.txt");
+        let file_path = self.library_dir().join(&filename);
+
+        fs::write(&file_path, text).map_err(|e| format!("Failed to save library text: {e}"))?;
+
+        let mut cfg = self.load_config();
+        cfg.history.retain(|item| item.id != id);
+
+        let entry = HistoryEntry {
+            id,
+            filename,
+            snippet: Self::make_snippet(text),
+            index: index.min(total_words),
+            total_words,
+            wpm: safe_wpm,
+            timestamp: Self::now_secs(),
+        };
+        cfg.history.insert(0, entry.clone());
+
+        if cfg.history.len() > MAX_HISTORY {
+            let removed: Vec<HistoryEntry> = cfg.history.drain(MAX_HISTORY..).collect();
+            for old in removed {
+                let _ = fs::remove_file(self.library_dir().join(&old.filename));
+            }
+        }
+
+        cfg.preferences.wpm = safe_wpm;
+        self.write_config_atomic(&cfg)?;
+        Ok(entry)
+    }
+
+    pub fn load_history_text(&self, id: &str) -> Result<(HistoryEntry, String), String> {
+        let cfg = self.load_config();
+        let entry = cfg
+            .history
+            .into_iter()
+            .find(|item| item.id == id)
+            .ok_or_else(|| format!("History item '{id}' not found"))?;
+        let file_path = self.library_dir().join(&entry.filename);
+        let content = fs::read_to_string(&file_path)
+            .map_err(|_| format!("Saved text file missing for history item '{id}'"))?;
+        Ok((entry, content))
+    }
+
+    pub fn delete_history_item(&self, id: &str) -> Result<AppConfig, String> {
+        let mut cfg = self.load_config();
+        if let Some(pos) = cfg.history.iter().position(|item| item.id == id) {
+            let removed = cfg.history.remove(pos);
+            let _ = fs::remove_file(self.library_dir().join(&removed.filename));
+            self.write_config_atomic(&cfg)?;
+        }
+        Ok(cfg)
+    }
+}

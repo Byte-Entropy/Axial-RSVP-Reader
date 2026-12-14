@@ -1,0 +1,133 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::pacer::PacingConfig;
+use crate::session::{ReaderSession, SessionSnapshot, WordFrame};
+use crate::storage::{AppConfig, HistoryEntry, Storage, UserPreferences};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoadedHistoryText {
+    pub entry: HistoryEntry,
+    pub text: String,
+}
+
+/// Unified application service shared by `src-tauri` commands and `rsvp_ipc_bridge`.
+pub struct AppService {
+    storage: Storage,
+    session: ReaderSession,
+}
+
+impl AppService {
+    pub fn new(data_dir: PathBuf) -> Self {
+        let storage = Storage::new(data_dir);
+        let mut session = ReaderSession::new();
+        let cfg = storage.load_config();
+        session.configure(
+            PacingConfig {
+                soft_start_enabled: cfg.preferences.soft_start_enabled,
+                soft_start_words: cfg.preferences.soft_start_words,
+                soft_start_ratio: 0.40,
+                punctuation_pacing_enabled: cfg.preferences.punctuation_pacing_enabled,
+            },
+            cfg.preferences.orp_enabled,
+        );
+        Self { storage, session }
+    }
+
+    pub fn load_config(&self) -> AppConfig {
+        self.storage.load_config()
+    }
+
+    pub fn save_preferences(&mut self, prefs: UserPreferences) -> Result<AppConfig, String> {
+        let cfg = self.storage.save_preferences(prefs)?;
+        self.session.configure(
+            PacingConfig {
+                soft_start_enabled: cfg.preferences.soft_start_enabled,
+                soft_start_words: cfg.preferences.soft_start_words,
+                soft_start_ratio: 0.40,
+                punctuation_pacing_enabled: cfg.preferences.punctuation_pacing_enabled,
+            },
+            cfg.preferences.orp_enabled,
+        );
+        Ok(cfg)
+    }
+
+    pub fn load_history_text(&self, id: &str) -> Result<LoadedHistoryText, String> {
+        let (entry, text) = self.storage.load_history_text(id)?;
+        Ok(LoadedHistoryText { entry, text })
+    }
+
+    pub fn delete_history_item(&self, id: &str) -> Result<AppConfig, String> {
+        self.storage.delete_history_item(id)
+    }
+
+    pub fn start_session(
+        &mut self,
+        text: &str,
+        wpm: u32,
+        start_index: Option<usize>,
+    ) -> Result<SessionSnapshot, String> {
+        let resume_idx = start_index.unwrap_or_else(|| self.storage.find_resume_index(text));
+        let snap = self.session.start(text, wpm, resume_idx)?;
+        let _ = self
+            .storage
+            .save_to_history(self.session.raw_text(), self.session.target_wpm(), self.session.index());
+        Ok(snap)
+    }
+
+    pub fn tick_countdown(&mut self) -> SessionSnapshot {
+        self.session.tick_countdown()
+    }
+
+    pub fn next_word(&mut self) -> Option<WordFrame> {
+        let frame = self.session.next_word();
+        if frame.is_none() && !self.session.raw_text().is_empty() {
+            let _ = self.storage.save_to_history(
+                self.session.raw_text(),
+                self.session.target_wpm(),
+                self.session.index(),
+            );
+        }
+        frame
+    }
+
+    pub fn pause_session(&mut self) -> SessionSnapshot {
+        let snap = self.session.pause();
+        if !self.session.raw_text().is_empty() {
+            let _ = self.storage.save_to_history(
+                self.session.raw_text(),
+                self.session.target_wpm(),
+                self.session.index(),
+            );
+        }
+        snap
+    }
+
+    pub fn resume_session(&mut self) -> SessionSnapshot {
+        self.session.resume()
+    }
+
+    pub fn stop_session(&mut self) -> SessionSnapshot {
+        if !self.session.raw_text().is_empty() {
+            let _ = self.storage.save_to_history(
+                self.session.raw_text(),
+                self.session.target_wpm(),
+                self.session.index(),
+            );
+        }
+        self.session.stop()
+    }
+
+    pub fn set_wpm(&mut self, wpm: u32) -> SessionSnapshot {
+        self.session.set_wpm(wpm)
+    }
+
+    pub fn step_word(&mut self, delta: isize) -> SessionSnapshot {
+        self.session.step_word(delta)
+    }
+
+    pub fn get_snapshot(&self) -> SessionSnapshot {
+        self.session.snapshot()
+    }
+}
