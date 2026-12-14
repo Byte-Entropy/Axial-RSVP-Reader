@@ -17,13 +17,31 @@
       </div>
       <div class="header-actions">
         <button
+          id="shortcuts-btn"
+          type="button"
+          class="btn btn-ghost btn-sm"
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (?)"
+        >
+          ? Shortcuts
+        </button>
+        <button
+          id="edit-layout-btn"
+          type="button"
+          class="btn btn-tonal btn-sm"
+          aria-label="Edit layout and visibility"
+          title="Reorder or hide reader panels"
+        >
+          🖉 Edit
+        </button>
+        <button
           id="theme-toggle-btn"
           type="button"
           class="btn btn-tonal btn-sm"
           aria-label="Switch color theme"
           title="Toggle Dark / Light theme"
         >
-          Light Mode
+          ☼ Light
         </button>
       </div>
     </header>
@@ -172,14 +190,6 @@
                 </select>
               </label>
             </div>
-
-            <div class="layout-order-block">
-              <div class="card-header">
-                <span class="section-label">Reader Card Order</span>
-                <button id="reset-layout-btn" type="button" class="btn btn-ghost btn-sm">Reset Order</button>
-              </div>
-              <ul id="layout-order-list" class="layout-order-list"></ul>
-            </div>
           </div>
         </details>
       </section>
@@ -196,6 +206,14 @@
 
     <!-- Reader Screen -->
     <main id="reader-screen" class="screen" data-state="idle" aria-label="RSVP Reader">
+      <section id="outline-card" class="surface-card outline-card panel-hidden" data-panel-id="outline">
+        <div class="card-header">
+          <span class="section-label">Section Outline</span>
+          <span id="outline-tray-count" class="muted">0 sections</span>
+        </div>
+        <div id="outline-tray-list" class="outline-tray-list"></div>
+      </section>
+
       <section class="surface-card reader-stage" data-panel-id="stage">
         <div class="progress-meta">
           <span id="progress-label" class="progress-text">0 / 0 (0%)</span>
@@ -212,6 +230,7 @@
           aria-valuenow="0"
         >
           <div id="progress-bar" class="progress-fill" style="width: 0%"></div>
+          <div id="progress-marks" class="progress-marks" aria-hidden="true"></div>
         </div>
 
         <div id="ambient-context" class="ambient-context">
@@ -270,10 +289,6 @@
             </div>
           </div>
           <div class="focal-guide focal-guide-bottom" aria-hidden="true"></div>
-        </div>
-
-        <div class="reader-status-row">
-          <span class="shortcuts-hint muted">Space: Pause · ,/.: ±1 · ←/→: ±5 · [/]: Sent · {/}: Para · G: Outline · B: Bookmark · ↑/↓: WPM · Esc: Back</span>
         </div>
       </section>
 
@@ -367,6 +382,52 @@
         </div>
         <ul id="toc-list" class="history-list"></ul>
         <p id="toc-empty" class="empty-state hidden">No section headings detected in this document.</p>
+      </div>
+    </div>
+
+    <!-- Live Layout & Visibility Editor Modal -->
+    <div id="layout-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Edit Reader Layout">
+      <div class="surface-card modal-card">
+        <div class="card-header">
+          <span class="section-label">🖉 Edit Reader Layout</span>
+          <div class="input-actions">
+            <button id="reset-layout-btn" type="button" class="btn btn-ghost btn-sm">Reset</button>
+            <button id="layout-close-btn" type="button" class="btn btn-tonal btn-sm">Done</button>
+          </div>
+        </div>
+        <p class="muted">Reorder panels or toggle visibility completely. Changes apply live and save automatically.</p>
+        <ul id="layout-order-list" class="layout-editor-list"></ul>
+      </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Cheat Sheet Modal -->
+    <div id="shortcuts-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts">
+      <div class="surface-card modal-card">
+        <div class="card-header">
+          <span class="section-label">Keyboard Shortcuts</span>
+          <button id="shortcuts-close-btn" type="button" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+        <div class="shortcuts-grid">
+          <div class="shortcut-group">
+            <span class="shortcut-group-title">Playback</span>
+            <div class="shortcut-item"><kbd>Space</kbd><span>Pause / Resume</span></div>
+            <div class="shortcut-item"><kbd>Esc</kbd><span>Stop / Back to Library</span></div>
+            <div class="shortcut-item"><kbd>↑</kbd> / <kbd>↓</kbd><span>Speed ±20 WPM</span></div>
+          </div>
+          <div class="shortcut-group">
+            <span class="shortcut-group-title">Navigation</span>
+            <div class="shortcut-item"><kbd>,</kbd> / <kbd>.</kbd><span>Step ±1 word</span></div>
+            <div class="shortcut-item"><kbd>←</kbd> / <kbd>→</kbd><span>Step ±5 words</span></div>
+            <div class="shortcut-item"><kbd>[</kbd> / <kbd>]</kbd><span>Prev / Next sentence</span></div>
+            <div class="shortcut-item"><kbd>{</kbd> / <kbd>}</kbd><span>Prev / Next paragraph</span></div>
+          </div>
+          <div class="shortcut-group">
+            <span class="shortcut-group-title">Study &amp; Tools</span>
+            <div class="shortcut-item"><kbd>G</kbd><span>Section Outline</span></div>
+            <div class="shortcut-item"><kbd>B</kbd><span>Bookmark current quote</span></div>
+            <div class="shortcut-item"><kbd>?</kbd><span>Toggle this cheat sheet</span></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

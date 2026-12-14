@@ -40,6 +40,8 @@ pub struct UserPreferences {
     pub scientific_wpm: u32,
     #[serde(default = "default_reader_panel_order")]
     pub reader_panel_order: Vec<String>,
+    #[serde(default = "default_hidden_reader_panels")]
+    pub hidden_reader_panels: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -68,11 +70,16 @@ fn default_wpm_val() -> u32 {
 
 fn default_reader_panel_order() -> Vec<String> {
     vec![
+        "outline".to_string(),
         "stage".to_string(),
         "controls".to_string(),
         "chart".to_string(),
         "bookmarks".to_string(),
     ]
+}
+
+fn default_hidden_reader_panels() -> Vec<String> {
+    vec!["outline".to_string()]
 }
 
 impl Default for UserPreferences {
@@ -93,6 +100,7 @@ impl Default for UserPreferences {
             standard_wpm: DEFAULT_WPM,
             scientific_wpm: DEFAULT_WPM,
             reader_panel_order: default_reader_panel_order(),
+            hidden_reader_panels: default_hidden_reader_panels(),
         }
     }
 }
