@@ -1,6 +1,6 @@
-# Axial — RSVP Reader
+# Axial - RSVP Reader
 
-A fast, lightweight **RSVP (Rapid Serial Visual Presentation)** speed reader built with **Tauri v2** (Rust core + vanilla HTML/CSS/JS—no Electron, no frontend frameworks). Designed for technical papers, books, and web articles on desktop and mobile with a high-contrast AMOLED dark theme and snow-white light theme.
+A fast, lightweight **RSVP (Rapid Serial Visual Presentation)** speed reader built with **Tauri v2** (Rust core + vanilla HTML/CSS/JS-no Electron, no frontend frameworks). Designed for technical papers, books, and web articles on desktop and mobile with a high-contrast AMOLED dark theme and snow-white light theme.
 
 ## Download a Release
 
@@ -41,16 +41,16 @@ This installs the Android SDK/NDK into `~/.local/share/android-sdk`, compiles a 
 
 ## Keyboard Shortcuts
 
-- `Space` — Pause / Resume (or dismiss Media/Math/Table card)
-- `,` / `.` — Step back / forward 1 word
-- `←` / `→` — Jump back / forward 5 seconds
-- `[` / `]` — Previous / next sentence
-- `{` / `}` — Previous / next paragraph
-- `↑` / `↓` — Increase / decrease WPM by 20
-- `G` — Section Outline
-- `B` — Bookmark current sentence
-- `?` — Shortcuts cheat sheet
-- `Esc` — Close modal or return to Setup
+- `Space` - Pause / Resume (or dismiss Media/Math/Table card)
+- `,` / `.` - Step back / forward 1 word
+- `←` / `→` - Jump back / forward 5 seconds
+- `[` / `]` - Previous / next sentence
+- `{` / `}` - Previous / next paragraph
+- `↑` / `↓` - Increase / decrease WPM by 20
+- `G` - Section Outline
+- `B` - Bookmark current sentence
+- `?` - Shortcuts cheat sheet
+- `Esc` - Close modal or return to Setup
 
 ## Running Tests
 
