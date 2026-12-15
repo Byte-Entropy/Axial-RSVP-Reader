@@ -1,6 +1,6 @@
 [package]
 name = "axial"
-version = "3.5.0"
+version = "1.0.0"
 edition = "2021"
 description = "Axial — RSVP Reader (Tauri v2 desktop and mobile shell)"
 

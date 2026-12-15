@@ -4,7 +4,7 @@ A fast, lightweight **RSVP (Rapid Serial Visual Presentation)** speed reader bui
 
 ## Download a Release
 
-Grab the latest prebuilt binary from the **[GitHub Releases](../../releases)** page:
+Grab the latest prebuilt binary from the **[GitHub Releases](https://github.com/Byte-Entropy/Axial-RSVP-Reader/releases)** page:
 
 - **Linux:** `.AppImage` (works on Arch, Fedora, Debian, Ubuntu, etc.), `.deb`, or `.rpm`
 - **Windows:** `-setup.exe` or `.msi`
