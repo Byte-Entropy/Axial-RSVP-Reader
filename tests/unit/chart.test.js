@@ -45,10 +45,10 @@ test("renderSpeedChart draws target line and speed polyline into SVG", () => {
 
   const polyline = svg.querySelector("polyline.speed-line");
   const targetLine = svg.querySelector("line.target-line");
-  const bars = svg.querySelectorAll("rect.cadence-bar");
-  assert.ok(polyline, "expected speed polyline");
-  assert.ok(targetLine, "expected target WPM guide line");
-  assert.equal(bars.length, 3, "expected 3 discrete cadence bars");
+  const targetLabel = svg.querySelector("text.target-label");
+  assert.ok(polyline, "expected solid continuous speed polyline");
+  assert.ok(targetLine, "expected dotted target/max WPM guide line");
+  assert.ok(targetLabel && targetLabel.textContent.includes("450"), "expected MAX label on dotted line");
   assert.ok(polyline.getAttribute("points").length > 0);
 
   // Re-rendering updates in-place (reusing the same DOM node) and caps sliding window at 200

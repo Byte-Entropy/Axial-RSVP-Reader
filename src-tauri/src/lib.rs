@@ -29,6 +29,7 @@ pub fn run() {
             commands::save_preferences,
             commands::load_history_text,
             commands::delete_history_item,
+            commands::clear_history,
             commands::start_session,
             commands::tick_countdown,
             commands::next_word,

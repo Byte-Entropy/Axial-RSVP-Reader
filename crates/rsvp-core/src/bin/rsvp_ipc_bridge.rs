@@ -37,6 +37,10 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let cfg = service.delete_history_item(id)?;
             Ok(serde_json::to_value(cfg).unwrap())
         }
+        "clear_history" => {
+            let cfg = service.clear_history()?;
+            Ok(serde_json::to_value(cfg).unwrap())
+        }
         "start_session" => {
             let text = req.args["text"]
                 .as_str()

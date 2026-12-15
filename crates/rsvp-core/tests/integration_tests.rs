@@ -222,4 +222,7 @@ fn storage_sanitizes_markdown_and_reading_time_headers_in_history_snippets() {
         "got: {}",
         e2.snippet
     );
+
+    let cleared = storage.clear_history().unwrap();
+    assert!(cleared.history.is_empty(), "clear_history should remove all entries");
 }

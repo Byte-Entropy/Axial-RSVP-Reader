@@ -178,8 +178,11 @@
 
       <section class="surface-card history-card">
         <div class="card-header">
-          <h2 class="section-label">Recent Texts</h2>
-          <span id="history-count" class="muted">0 saved</span>
+          <div class="chart-title-group">
+            <h2 class="section-label">Recent Texts</h2>
+            <span id="history-count" class="muted">0 saved</span>
+          </div>
+          <button id="clear-history-btn" type="button" class="btn btn-ghost btn-sm hidden">Delete All</button>
         </div>
         <ul id="history-list" class="history-list" aria-live="polite"></ul>
         <p id="history-empty" class="empty-state">No recent texts yet. Start a reading session to save it automatically.</p>

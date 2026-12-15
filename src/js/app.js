@@ -53,6 +53,7 @@ export function initApp(doc = document, win = window, options = {}) {
     historyList: doc.getElementById("history-list"),
     historyCount: doc.getElementById("history-count"),
     historyEmpty: doc.getElementById("history-empty"),
+    clearHistoryBtn: doc.getElementById("clear-history-btn"),
     progressLabel: doc.getElementById("progress-label"),
     progressTrack: doc.getElementById("progress-track"),
     progressBar: doc.getElementById("progress-bar"),
@@ -1110,6 +1111,7 @@ export function initApp(doc = document, win = window, options = {}) {
     els.historyList.innerHTML = "";
     els.historyCount.textContent = `${history.length} saved`;
     els.historyEmpty.classList.toggle("hidden", history.length > 0);
+    els.clearHistoryBtn?.classList.toggle("hidden", history.length === 0);
 
     for (const item of history) {
       const li = doc.createElement("li");
@@ -1417,6 +1419,23 @@ export function initApp(doc = document, win = window, options = {}) {
     } else {
       standardWpm = wpm;
     }
+  });
+
+  els.clearHistoryBtn?.addEventListener("click", async () => {
+    const items = Array.from(els.historyList?.querySelectorAll(".history-item") || []);
+    if (items.length > 0) {
+      items.forEach((li, idx) => {
+        li.style.maxHeight = `${li.scrollHeight || 64}px`;
+        win.setTimeout(() => {
+          li.classList.add("is-collapsing");
+        }, idx * 28);
+      });
+      await new Promise((resolve) =>
+        win.setTimeout(resolve, Math.min(480, 260 + items.length * 28))
+      );
+    }
+    const cfg = await invoke("clear_history");
+    renderHistory(cfg?.history ?? []);
   });
 
   els.clearTextBtn.addEventListener("click", () => {

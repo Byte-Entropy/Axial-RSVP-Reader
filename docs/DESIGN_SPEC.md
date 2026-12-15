@@ -8,7 +8,7 @@ A deliberately engineered, **TIDAL-inspired monochrome precision interface** des
 - **Zero drop shadows** (`box-shadow: none`) — separate elevation strictly through surface luminance and crisp `1px` hairline borders.
 - **Zero decorative gradients** or glowing blurs.
 - **Zero pill-shaped buttons** (`999px`) or bubbly `16px+` rounded cards — use sharp, deliberate `4px–6px` radii on buttons/inputs and `8px` on primary containers.
-- **Zero smooth area-fill charts** — replace the generic bezier area-fill graph with a discrete **stepped vertical cadence bar-histogram** + horizontal dashed target datum line.
+- **Zero smooth area-fill charts** — replace the generic bezier area-fill graph with a crisp **solid monochrome continuous line graph** + dotted target/max datum line with inline max label.
 
 ---
 
@@ -48,7 +48,7 @@ A deliberately engineered, **TIDAL-inspired monochrome precision interface** des
 
 ## 3. Signature Interaction: Color-Inversion & Tactile Motion
 - **Noticeable Color Inversion (`200ms cubic-bezier(0.22, 1, 0.36, 1)`):**
-  - Default interactive buttons/chips/pills: dark bg + crisp white ink (Dark Mode) / snow bg + crisp black ink (Light Mode).
+  - Default interactive buttons, chips, and **tags** (strictly `border-radius: 4px` — never `999px`): dark bg + crisp white ink (Dark Mode) / snow bg + crisp black ink (Light Mode).
   - When **selected, checked, active, pressed, or long-tapped**: smoothly invert to white bg + black ink (Dark Mode) / black bg + white ink (Light Mode).
 - **Tactile Press Feedback:** `transform: scale(0.965)` on `:active` / `.is-pressed` with a snappy `140ms` spring release so every tap feels physical.
 - **Screen, Modal & Focus Transitions:**
@@ -56,6 +56,7 @@ A deliberately engineered, **TIDAL-inspired monochrome precision interface** des
   - Modals: `220ms` backdrop fade + `260ms` card settle.
   - Pause / Resume: `650–700ms` calm focus/settle animation on `.reader-stage`.
   - Floating Reorder: live 1:1 pointer tracking + `190ms` FLIP sibling swap.
+- **Reduced Motion Fallback:** Under `@media (prefers-reduced-motion: reduce)`, collapse all transform glides, springs, and keyframe pulses to instant transitions or simple opacity fades (`<= 120ms`).
 
 ---
 

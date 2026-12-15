@@ -85,6 +85,10 @@ impl AppService {
         self.storage.delete_history_item(id)
     }
 
+    pub fn clear_history(&self) -> Result<AppConfig, String> {
+        self.storage.clear_history()
+    }
+
     pub fn start_session(
         &mut self,
         text: &str,

@@ -338,6 +338,15 @@ impl Storage {
         Ok(cfg)
     }
 
+    pub fn clear_history(&self) -> Result<AppConfig, String> {
+        let mut cfg = self.load_config();
+        for item in cfg.history.drain(..) {
+            let _ = fs::remove_file(self.library_dir().join(&item.filename));
+        }
+        self.write_config_atomic(&cfg)?;
+        Ok(cfg)
+    }
+
     pub fn add_bookmark(
         &self,
         doc_id: &str,

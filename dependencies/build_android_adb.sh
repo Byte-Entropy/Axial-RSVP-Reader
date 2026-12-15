@@ -94,7 +94,7 @@ mkdir -p "$ANDROID_RES/mipmap-anydpi-v26" "$ANDROID_RES/values"
 cat > "$ANDROID_RES/values/ic_launcher_background.xml" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#121212</color>
+    <color name="ic_launcher_background">#050506</color>
 </resources>
 EOF
 for name in ic_launcher ic_launcher_round; do
@@ -130,16 +130,19 @@ fi
 
 echo "==> APK ready: $APK_PATH"
 
-# 6. Install via ADB if a device is attached
-if command -v adb >/dev/null 2>&1 && adb devices | awk 'NR>1 && $2=="device" {found=1} END{exit !found}'; then
-  echo "==> Installing APK to connected Android device via adb..."
-  if ! adb install -r "$APK_PATH"; then
-    echo "==> Signature mismatch with previously installed build — uninstalling old package and reinstalling..."
-    adb uninstall io.github.ultraspeedreader.app || true
-    adb install -r "$APK_PATH"
+# 6. Install via ADB if a device is attached (pick first device cleanly if multiple transports exist)
+if command -v adb >/dev/null 2>&1; then
+  ADB_SERIAL="$(adb devices | awk 'NR>1 && $2=="device" {print $1; exit}')"
+  if [ -n "$ADB_SERIAL" ]; then
+    echo "==> Installing APK to connected Android device ($ADB_SERIAL) via adb..."
+    if ! adb -s "$ADB_SERIAL" install -r "$APK_PATH"; then
+      echo "==> Signature mismatch with previously installed build — uninstalling old package and reinstalling..."
+      adb -s "$ADB_SERIAL" uninstall io.github.ultraspeedreader.app || true
+      adb -s "$ADB_SERIAL" install -r "$APK_PATH"
+    fi
+    echo "==> Installed! Launch UltraSpeedReader on your device."
+  else
+    echo "==> No authorized ADB device connected. Connect your phone with USB debugging enabled and run:"
+    echo "    adb install -r \"$APK_PATH\""
   fi
-  echo "==> Installed! Launch UltraSpeedReader on your device."
-else
-  echo "==> No authorized ADB device connected. Connect your phone with USB debugging enabled and run:"
-  echo "    adb install -r \"$APK_PATH\""
 fi
