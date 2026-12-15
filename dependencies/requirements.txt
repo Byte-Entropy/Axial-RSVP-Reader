@@ -1,4 +1,4 @@
-UltraSpeedReader — Build & Runtime Dependencies
+Axial — Build & Runtime Dependencies
 ================================================
 
 Core Toolchain (Windows, Linux, macOS)

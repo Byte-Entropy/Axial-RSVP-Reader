@@ -123,7 +123,7 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
 fn main() {
     let data_dir = std::env::var("RSVP_DATA_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| std::env::temp_dir().join("ultraspeedreader-bridge"));
+        .unwrap_or_else(|_| std::env::temp_dir().join("axial-bridge"));
 
     let mut service = AppService::new(data_dir);
     let stdin = io::stdin();

@@ -13,7 +13,7 @@ pub fn run() {
             let data_dir = app
                 .path()
                 .app_data_dir()
-                .unwrap_or_else(|_| std::env::temp_dir().join("UltraSpeedReader"));
+                .unwrap_or_else(|_| std::env::temp_dir().join("Axial"));
             app.manage(AppState(Mutex::new(AppService::new(data_dir))));
             #[cfg(desktop)]
             if let (Some(win), Some(icon)) = (
@@ -51,5 +51,5 @@ pub fn run() {
             commands::delete_bookmark,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running UltraSpeedReader");
+        .expect("error while running Axial");
 }

@@ -1,4 +1,4 @@
-# UltraSpeedReader — Design Specification (`redesign`)
+# Axial — RSVP Reader — Design Specification
 
 A deliberately engineered, **TIDAL-inspired monochrome precision interface** designed for high-speed scientific reading on desktop and mobile. Built to eliminate generic SaaS/"vibecoded" visual tropes.
 

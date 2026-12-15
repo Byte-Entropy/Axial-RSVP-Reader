@@ -99,6 +99,16 @@ export function initApp(doc = document, win = window, options = {}) {
     tocCloseBtn: doc.getElementById("toc-close-btn"),
     layoutModal: doc.getElementById("layout-modal"),
     layoutCloseBtn: doc.getElementById("layout-close-btn"),
+    startTourBtn: doc.getElementById("start-tour-btn"),
+    tourOverlay: doc.getElementById("tour-overlay"),
+    tourSpotlight: doc.getElementById("tour-spotlight"),
+    tourCard: doc.getElementById("tour-card"),
+    tourStepBadge: doc.getElementById("tour-step-badge"),
+    tourTitle: doc.getElementById("tour-title"),
+    tourBody: doc.getElementById("tour-body"),
+    tourSkipBtn: doc.getElementById("tour-skip-btn"),
+    tourPrevBtn: doc.getElementById("tour-prev-btn"),
+    tourNextBtn: doc.getElementById("tour-next-btn"),
     shortcutsModal: doc.getElementById("shortcuts-modal"),
     shortcutsCloseBtn: doc.getElementById("shortcuts-close-btn"),
     stepParaBackBtn: doc.getElementById("step-para-back-btn"),
@@ -124,6 +134,8 @@ export function initApp(doc = document, win = window, options = {}) {
   let currentTargetWpm = 260;
   let standardWpm = 260;
   let scientificWpm = 260;
+  let hasSeenTour = false;
+  let tourStepIdx = -1;
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
@@ -808,6 +820,64 @@ export function initApp(doc = document, win = window, options = {}) {
               : `Open embed (${url}) ↗`;
         els.quarantineMedia.appendChild(link);
       }
+    } else if (kind === "table_card" && els.quarantineMedia) {
+      els.quarantineBody.classList.add("hidden");
+      els.quarantineMedia.classList.remove("hidden");
+      els.quarantineMedia.innerHTML = "";
+
+      const rawRows = String(body || "")
+        .split("\n")
+        .map((line) =>
+          line
+            .trim()
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((cell) => cell.trim())
+        )
+        .filter((cells) => {
+          // Drop markdown separator lines like |---|---| and empty rows
+          if (cells.length === 0 || cells.every((c) => !c)) return false;
+          return !cells.every((c) => /^[:\-\s]+$/.test(c));
+        });
+
+      if (rawRows.length > 0) {
+        const wrap = doc.createElement("div");
+        wrap.className = "quarantine-table-wrap";
+        const table = doc.createElement("table");
+        table.className = "quarantine-table";
+
+        const thead = doc.createElement("thead");
+        const headTr = doc.createElement("tr");
+        for (const cell of rawRows[0]) {
+          const th = doc.createElement("th");
+          th.textContent = cell;
+          headTr.appendChild(th);
+        }
+        thead.appendChild(headTr);
+        table.appendChild(thead);
+
+        if (rawRows.length > 1) {
+          const tbody = doc.createElement("tbody");
+          for (const row of rawRows.slice(1)) {
+            const tr = doc.createElement("tr");
+            for (const cell of row) {
+              const td = doc.createElement("td");
+              td.textContent = cell;
+              tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+          }
+          table.appendChild(tbody);
+        }
+
+        wrap.appendChild(table);
+        els.quarantineMedia.appendChild(wrap);
+      } else {
+        els.quarantineMedia.classList.add("hidden");
+        els.quarantineBody.classList.remove("hidden");
+        els.quarantineBody.textContent = body || "";
+      }
     } else {
       if (els.quarantineMedia) {
         els.quarantineMedia.classList.add("hidden");
@@ -1056,6 +1126,7 @@ export function initApp(doc = document, win = window, options = {}) {
       resume_countdown_enabled: Boolean(els.toggleResumeCountdown?.checked ?? false),
       theatre_mode_enabled: Boolean(els.toggleTheatreMode?.checked ?? true),
       show_media_cards: Boolean(els.toggleMediaCards?.checked ?? true),
+      has_seen_tour: hasSeenTour,
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
       reader_panel_order: readerPanelOrder,
@@ -1102,6 +1173,7 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.toggleMediaCards) {
       els.toggleMediaCards.checked = Boolean(prefs.show_media_cards ?? true);
     }
+    hasSeenTour = Boolean(prefs.has_seen_tour ?? false);
     syncWpmUi(wpm);
     renderHistory(cfg?.history ?? []);
     return cfg;
@@ -1838,6 +1910,11 @@ export function initApp(doc = document, win = window, options = {}) {
     // Ignore history API restrictions in non-HTTP environments
   }
   win.addEventListener("popstate", () => {
+    if (els.tourOverlay && !els.tourOverlay.classList.contains("hidden")) {
+      finishTour();
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
     if (els.optionsModal && !els.optionsModal.classList.contains("hidden")) {
       els.optionsModal.classList.add("hidden");
       try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
@@ -1936,6 +2013,126 @@ export function initApp(doc = document, win = window, options = {}) {
     applyPanelLayout(DEFAULT_PANEL_ORDER, DEFAULT_HIDDEN_PANELS);
     void persistPreferences();
   });
+
+  const TOUR_STEPS = [
+    {
+      selector: "#drop-zone-card",
+      title: "Load Anything to Read",
+      body: "Paste text, drop a PDF, EPUB, DOCX, or Markdown file, or fetch any URL, arXiv ID, DOI, or RSS feed.",
+    },
+    {
+      selector: ".controls-main",
+      title: "Target Speed & Start",
+      body: "Dial your reading speed in WPM. Axial ramps up smoothly on start and slows immediately when you lower it.",
+    },
+    {
+      selector: "#options-modal-btn",
+      title: "Reader Options",
+      body: "Toggle ORP centering, citation filtering, phrase chunking, media cards, and Theatre Mode anytime—even while reading.",
+    },
+    {
+      selector: "#theme-toggle-btn",
+      title: "AMOLED Dark & Snow Light",
+      body: "Switch themes with one tap. Selected controls invert cleanly for crisp, instant feedback.",
+    },
+    {
+      selector: "#shortcuts-btn",
+      title: "Help & Gestures Anytime",
+      body: "In the reader, tap or press Space to pause, swipe or use arrows to step, and open Help anytime to replay this tour.",
+    },
+  ];
+
+  function positionTourStep(idx) {
+    if (!els.tourOverlay || !els.tourSpotlight || !els.tourCard) return;
+    const step = TOUR_STEPS[idx];
+    if (!step) return;
+
+    const target = doc.querySelector(step.selector);
+    const pad = 6;
+    const vw = win.innerWidth || 920;
+    const vh = win.innerHeight || 680;
+    let rect = target?.getBoundingClientRect?.();
+    if (!rect || (rect.width === 0 && rect.height === 0)) {
+      rect = { top: vh * 0.25, left: vw * 0.15, width: vw * 0.7, height: 120, bottom: vh * 0.25 + 120 };
+    } else {
+      try {
+        target.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      } catch {}
+      rect = target.getBoundingClientRect();
+    }
+
+    const spotTop = Math.max(8, rect.top - pad);
+    const spotLeft = Math.max(8, rect.left - pad);
+    const spotWidth = Math.min(vw - 16, rect.width + pad * 2);
+    const spotHeight = Math.min(vh - 16, rect.height + pad * 2);
+
+    els.tourSpotlight.style.top = `${spotTop}px`;
+    els.tourSpotlight.style.left = `${spotLeft}px`;
+    els.tourSpotlight.style.width = `${spotWidth}px`;
+    els.tourSpotlight.style.height = `${spotHeight}px`;
+
+    els.tourStepBadge.textContent = `${String(idx + 1).padStart(2, "0")} / ${String(TOUR_STEPS.length).padStart(2, "0")}`;
+    els.tourTitle.textContent = step.title;
+    els.tourBody.textContent = step.body;
+    els.tourPrevBtn.disabled = idx === 0;
+    els.tourNextBtn.textContent = idx === TOUR_STEPS.length - 1 ? "Done" : "Next";
+
+    const cardW = Math.min(340, vw - 24);
+    const cardH = 178;
+    let cardTop = spotTop + spotHeight + 12;
+    if (cardTop + cardH > vh - 12) {
+      cardTop = Math.max(12, spotTop - cardH - 12);
+    }
+    const cardLeft = Math.min(vw - cardW - 12, Math.max(12, spotLeft + (spotWidth - cardW) / 2));
+    els.tourCard.style.top = `${cardTop}px`;
+    els.tourCard.style.left = `${cardLeft}px`;
+  }
+
+  function startTour() {
+    if (!els.tourOverlay) return;
+    els.shortcutsModal?.classList.add("hidden");
+    els.optionsModal?.classList.add("hidden");
+    els.layoutModal?.classList.add("hidden");
+    if (els.readerScreen.classList.contains("active")) {
+      showScreen("settings");
+    }
+    tourStepIdx = 0;
+    els.tourOverlay.classList.remove("hidden");
+    positionTourStep(0);
+  }
+
+  function finishTour() {
+    if (!els.tourOverlay) return;
+    tourStepIdx = -1;
+    els.tourOverlay.classList.add("hidden");
+    if (!hasSeenTour) {
+      hasSeenTour = true;
+      void persistPreferences();
+    }
+  }
+
+  els.startTourBtn?.addEventListener("click", startTour);
+  els.tourSkipBtn?.addEventListener("click", finishTour);
+  els.tourPrevBtn?.addEventListener("click", () => {
+    if (tourStepIdx > 0) {
+      tourStepIdx -= 1;
+      positionTourStep(tourStepIdx);
+    }
+  });
+  els.tourNextBtn?.addEventListener("click", () => {
+    if (tourStepIdx >= TOUR_STEPS.length - 1) {
+      finishTour();
+    } else {
+      tourStepIdx += 1;
+      positionTourStep(tourStepIdx);
+    }
+  });
+  els.tourOverlay?.addEventListener("click", (event) => {
+    if (event.target === els.tourOverlay) finishTour();
+  });
+  win.addEventListener("resize", () => {
+    if (tourStepIdx >= 0) positionTourStep(tourStepIdx);
+  }, { passive: true });
 
   const openOptionsModal = () => {
     els.optionsModal?.classList.remove("hidden");
@@ -2049,7 +2246,18 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   });
 
-  const ready = refreshConfig();
+  const ready = refreshConfig().then((cfg) => {
+    // Launch the quick spotlight tour automatically on first run (outside headless test harnesses)
+    const isRealViewport = (win.innerWidth || 0) > 0 && !options.disableAutoTour && !win.__AXIAL_DISABLE_AUTO_TOUR__;
+    if (!hasSeenTour && isRealViewport && els.tourOverlay) {
+      win.setTimeout(() => {
+        if (!hasSeenTour && els.settingsScreen.classList.contains("active")) {
+          startTour();
+        }
+      }, 320);
+    }
+    return cfg;
+  });
 
   return {
     ready,

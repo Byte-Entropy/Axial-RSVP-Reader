@@ -364,6 +364,7 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
     let mut text = String::with_capacity(cleaned.len());
     let bytes = cleaned.as_bytes();
     let mut i = 0;
+    let mut table_cell_depth: usize = 0;
     while i < bytes.len() {
         if bytes[i] == b'<' {
             if let Some(end_rel) = find_html_tag_end(&cleaned[i..]) {
@@ -382,20 +383,35 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
                         "h2" => text.push_str("\n\n## "),
                         "h3" => text.push_str("\n\n### "),
                         "h4" => text.push_str("\n\n#### "),
-                        "p" | "div" | "section" | "li" | "blockquote" => text.push_str("\n\n"),
-                        "br" => text.push('\n'),
+                        "p" | "div" | "section" | "li" | "blockquote" => {
+                            if table_cell_depth > 0 {
+                                text.push(' ');
+                            } else {
+                                text.push_str("\n\n");
+                            }
+                        }
+                        "br" => {
+                            if table_cell_depth > 0 {
+                                text.push(' ');
+                            } else {
+                                text.push('\n');
+                            }
+                        }
                         "tr" => text.push_str("\n| "),
-                        "img" => {
+                        "td" | "th" => {
+                            table_cell_depth = table_cell_depth.saturating_add(1);
+                        }
+                        "img" if table_cell_depth == 0 => {
                             if let Some(marker) = extract_img_media_marker(tag_raw, base_url) {
                                 text.push_str(&format!("\n\n{marker}\n\n"));
                             }
                         }
-                        "video" | "source" => {
+                        "video" | "source" if table_cell_depth == 0 => {
                             if let Some(marker) = extract_video_media_marker(tag_raw, base_url) {
                                 text.push_str(&format!("\n\n{marker}\n\n"));
                             }
                         }
-                        "iframe" => {
+                        "iframe" if table_cell_depth == 0 => {
                             if let Some(marker) = extract_iframe_media_marker(tag_raw, base_url) {
                                 text.push_str(&format!("\n\n{marker}\n\n"));
                             }
@@ -404,8 +420,22 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
                     }
                 } else {
                     match tag_name {
-                        "h1" | "h2" | "h3" | "h4" | "p" | "div" | "li" => text.push('\n'),
-                        "td" | "th" => text.push_str(" | "),
+                        "h1" | "h2" | "h3" | "h4" => text.push('\n'),
+                        "p" | "div" | "li" => {
+                            if table_cell_depth > 0 {
+                                text.push(' ');
+                            } else {
+                                text.push('\n');
+                            }
+                        }
+                        "td" | "th" => {
+                            table_cell_depth = table_cell_depth.saturating_sub(1);
+                            text.push_str(" | ");
+                        }
+                        "table" => {
+                            table_cell_depth = 0;
+                            text.push_str("\n\n");
+                        }
                         _ => {}
                     }
                 }
@@ -422,12 +452,26 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
     let collapsed_lines: Vec<String> = decoded
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|l| !( !l.is_empty() && l.chars().all(|c| c == '#') ))
+        .filter(|l| {
+            if l.is_empty() {
+                return true;
+            }
+            // Drop bare '#' lines and orphan pipe-only lines ('|', '| |')
+            if l.chars().all(|c| c == '#') {
+                return false;
+            }
+            if l.chars().all(|c| c == '|' || c.is_whitespace()) {
+                return false;
+            }
+            true
+        })
         .collect();
 
-    // Collapse excessive blank lines
+    // Trim trailing Wikipedia/article bibliography sections (See also, References, External links, etc.)
+    let total_non_empty = collapsed_lines.iter().filter(|l| !l.is_empty()).count();
     let mut final_lines = Vec::new();
     let mut prev_blank = true;
+    let mut seen_non_empty = 0usize;
     for l in collapsed_lines {
         if l.is_empty() {
             if !prev_blank {
@@ -435,6 +479,10 @@ pub fn parse_html_with_base(raw: &str, base_url: Option<&str>) -> ParsedDocument
             }
             prev_blank = true;
         } else {
+            seen_non_empty += 1;
+            if total_non_empty >= 8 && seen_non_empty * 2 >= total_non_empty && is_trailing_wiki_footer_heading(&l) {
+                break;
+            }
             final_lines.push(l);
             prev_blank = false;
         }
@@ -689,8 +737,124 @@ fn extract_iframe_media_marker(tag_raw: &str, base_url: Option<&str>) -> Option<
     Some(format!("[[MEDIA:{kind}|{url}|{title}]]"))
 }
 
+fn is_trailing_wiki_footer_heading(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('#') {
+        return false;
+    }
+    let heading = trimmed.trim_start_matches('#').trim().to_ascii_lowercase();
+    matches!(
+        heading.as_str(),
+        "see also"
+            | "references"
+            | "works cited"
+            | "further reading"
+            | "external links"
+            | "notes and references"
+            | "bibliography"
+            | "footnotes"
+    )
+}
+
+const WIKI_NOISE_CLASSES: &[&str] = &[
+    "sidebar",
+    "navbox",
+    "vertical-navbox",
+    "infobox",
+    "ambox",
+    "tmbox",
+    "ombox",
+    "mbox-",
+    "metadata",
+    "catlinks",
+    "reflist",
+    "refbegin",
+    "printfooter",
+    "sistersitebox",
+    "portalbox",
+    "mw-jump-link",
+    "hatnote",
+    "shortdescription",
+    "mw-empty-elt",
+];
+
+fn strip_nested_blocks_by_class(html: &str, tag: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let lower = html.to_ascii_lowercase();
+    let open_pat = format!("<{tag}");
+    let close_pat = format!("</{tag}");
+    let mut cursor = 0;
+
+    while cursor < html.len() {
+        let Some(rel) = lower[cursor..].find(&open_pat) else {
+            out.push_str(&html[cursor..]);
+            break;
+        };
+        let start = cursor + rel;
+        let after_name = start + open_pat.len();
+        if let Some(next_ch) = lower[after_name..].chars().next() {
+            if next_ch.is_alphanumeric() {
+                out.push_str(&html[cursor..after_name]);
+                cursor = after_name;
+                continue;
+            }
+        }
+        let Some(open_end_rel) = find_html_tag_end(&html[start..]) else {
+            out.push_str(&html[cursor..]);
+            break;
+        };
+        let open_end = start + open_end_rel + 1;
+        let open_tag_lower = &lower[start..open_end];
+        let is_noise = WIKI_NOISE_CLASSES.iter().any(|cls| open_tag_lower.contains(cls));
+
+        if !is_noise {
+            out.push_str(&html[cursor..open_end]);
+            cursor = open_end;
+            continue;
+        }
+
+        // Skip entire balanced <tag>...</tag> block
+        out.push_str(&html[cursor..start]);
+        let mut depth = 1usize;
+        let mut scan = open_end;
+        while scan < html.len() && depth > 0 {
+            let next_open = lower[scan..].find(&open_pat).map(|p| scan + p);
+            let next_close = lower[scan..].find(&close_pat).map(|p| scan + p);
+            match (next_open, next_close) {
+                (Some(o), Some(c)) if o < c => {
+                    let after = o + open_pat.len();
+                    let exact = lower[after..]
+                        .chars()
+                        .next()
+                        .is_none_or(|ch| !ch.is_alphanumeric());
+                    if exact {
+                        depth += 1;
+                    }
+                    scan = after;
+                }
+                (_, Some(c)) => {
+                    let after_close = c + close_pat.len();
+                    if let Some(gt) = lower[after_close..].find('>') {
+                        depth -= 1;
+                        scan = after_close + gt + 1;
+                    } else {
+                        scan = html.len();
+                    }
+                }
+                _ => {
+                    scan = html.len();
+                }
+            }
+        }
+        cursor = scan;
+    }
+
+    out
+}
+
 fn strip_wiki_html_noise(html: &str) -> String {
-    let mut result = html.to_string();
+    let mut result = strip_nested_blocks_by_class(html, "table");
+    result = strip_nested_blocks_by_class(&result, "div");
 
     // 1. Strip Wikipedia edit-section spans (<span class="mw-editsection">...</span>)
     loop {

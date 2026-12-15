@@ -4,7 +4,7 @@ setlocal enabledelayedexpansion
 set "SCRIPT_DIR=%~dp0"
 for %%I in ("%SCRIPT_DIR%..") do set "REPO_ROOT=%%~fI"
 
-echo ==^> Checking prerequisites for UltraSpeedReader (Windows)...
+echo ==^> Checking prerequisites for Axial (Windows)...
 
 where cargo >nul 2>nul
 if errorlevel 1 (
@@ -16,7 +16,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo ==^> Building UltraSpeedReader release binary...
+echo ==^> Building Axial release binary...
 cargo build --release --manifest-path "%REPO_ROOT%\src-tauri\Cargo.toml"
 if errorlevel 1 (
     echo.
@@ -26,6 +26,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo ==^> Done! Double-click Launch_UltraSpeedReader.vbs in the root folder to start with no terminal window.
+echo ==^> Done! Double-click Launch_Axial.vbs in the root folder to start with no terminal window.
 pause
 exit /b 0

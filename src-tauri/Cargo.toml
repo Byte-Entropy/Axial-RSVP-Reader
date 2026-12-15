@@ -1,11 +1,11 @@
 [package]
-name = "ultra-speed-reader"
-version = "0.2.0"
+name = "axial"
+version = "3.5.0"
 edition = "2021"
-description = "UltraSpeedReader Tauri v2 desktop and mobile shell"
+description = "Axial — RSVP Reader (Tauri v2 desktop and mobile shell)"
 
 [lib]
-name = "ultra_speed_reader_lib"
+name = "axial_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

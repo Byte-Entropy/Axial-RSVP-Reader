@@ -220,6 +220,43 @@ fn html_parser_extracts_images_videos_and_embeds_and_session_respects_media_togg
 }
 
 #[test]
+fn html_parser_strips_wikipedia_sidebars_navboxes_and_trailing_references_keeping_clean_tables() {
+    use rsvp_core::ingest::parse_html_with_base;
+
+    let html = r##"<html><body><main>
+      <table class="sidebar vertical-navbox">
+        <tr><th>Part of a series on Physics</th></tr>
+        <tr><td>Index Outline Branches Acoustics Astrophysics</td></tr>
+      </table>
+      <h1>Optics</h1>
+      <p>Optics is the branch of physics that studies the behaviour and properties of light.</p>
+      <p>Geometrical optics models light as rays that travel in straight lines.</p>
+      <p>Physical optics accounts for wave effects like interference and diffraction.</p>
+      <p>Quantum optics studies light as discrete photons interacting with matter.</p>
+      <p>Optical instruments include lenses, mirrors, prisms, and telescopes.</p>
+      <p>Refraction bends light when it crosses between media of different indices.</p>
+      <p>Dispersion splits white light into its component wavelengths.</p>
+      <table class="wikitable">
+        <tr><th>Medium</th><th>Index</th></tr>
+        <tr><td><p>Vacuum</p></td><td><p>1.00</p></td></tr>
+        <tr><td><p>Water</p></td><td><p>1.33</p></td></tr>
+      </table>
+      <h2>See also</h2>
+      <p>Photonics, Laser science</p>
+      <h2>References</h2>
+      <div class="reflist"><ol><li>Born and Wolf, Principles of Optics.</li></ol></div>
+    </main></body></html>"##;
+
+    let doc = parse_html_with_base(html, Some("https://en.wikipedia.org/wiki/Optics"));
+    assert!(!doc.text.contains("Part of a series on Physics"), "sidebar leaked: {}", doc.text);
+    assert!(!doc.text.contains("Acoustics"), "sidebar nav leaked: {}", doc.text);
+    assert!(!doc.text.contains("See also"), "trailing See also leaked: {}", doc.text);
+    assert!(!doc.text.contains("Born and Wolf"), "references leaked: {}", doc.text);
+    assert!(doc.text.contains("| Medium | Index |"), "real wikitable missing: {}", doc.text);
+    assert!(doc.text.contains("| Vacuum | 1.00 |"), "table cell broke across lines: {}", doc.text);
+}
+
+#[test]
 fn parses_rtf_stripping_control_words() {
     let rtf = br"{\rtf1\ansi{\fonttbl\f0 Arial;}Hello \b bold\b0  world.\par Second paragraph.}";
     let doc = parse_file("memo.rtf", rtf).unwrap();

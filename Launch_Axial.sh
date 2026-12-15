@@ -5,12 +5,12 @@ set -euo pipefail
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || realpath "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 REPO_ROOT="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 
-if [ -x "$REPO_ROOT/target/release/ultra-speed-reader" ]; then
-  BIN="$REPO_ROOT/target/release/ultra-speed-reader"
-elif [ -x "$REPO_ROOT/src-tauri/target/release/ultra-speed-reader" ]; then
-  BIN="$REPO_ROOT/src-tauri/target/release/ultra-speed-reader"
+if [ -x "$REPO_ROOT/target/release/axial" ]; then
+  BIN="$REPO_ROOT/target/release/axial"
+elif [ -x "$REPO_ROOT/src-tauri/target/release/axial" ]; then
+  BIN="$REPO_ROOT/src-tauri/target/release/axial"
 else
-  echo "UltraSpeedReader binary not found under $REPO_ROOT/target/release/ultra-speed-reader"
+  echo "Axial binary not found under $REPO_ROOT/target/release/axial"
   echo "Run $REPO_ROOT/dependencies/install_linux.sh first to build the app."
   exit 1
 fi

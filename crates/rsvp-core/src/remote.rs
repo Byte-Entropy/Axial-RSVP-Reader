@@ -258,7 +258,7 @@ pub fn parse_crossref_json(json_str: &str) -> Result<ParsedDocument, String> {
 
 fn http_get_text(url: &str) -> Result<String, String> {
     let resp = ureq::get(url)
-        .set("User-Agent", "UltraSpeedReader/0.2 (+https://github.com)")
+        .set("User-Agent", "Axial/0.2 (+https://github.com)")
         .call()
         .map_err(|e| format!("Network request failed for {url}: {e}"))?;
     resp.into_string()

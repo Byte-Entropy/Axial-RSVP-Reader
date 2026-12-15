@@ -1,9 +1,9 @@
 /**
- * UltraSpeedReader Browser Bookmarklet
+ * Axial Browser Bookmarklet
  *
  * Drag/save as a browser bookmark URL (prefixed with `javascript:`).
  * Extracts clean main-article prose from the active tab (stripping nav/header/footer/aside)
- * and copies it to your clipboard so you can press Ctrl+V directly in UltraSpeedReader.
+ * and copies it to your clipboard so you can press Ctrl+V directly in Axial.
  */
 (() => {
   const root =
@@ -29,7 +29,7 @@
 
   const output = title + (blocks.length ? blocks.join("\n\n") : (clone.innerText || "").trim());
   navigator.clipboard.writeText(output).then(
-    () => alert("UltraSpeedReader: Article copied! Press Ctrl+V in UltraSpeedReader."),
-    () => prompt("Copy article text for UltraSpeedReader:", output.slice(0, 2000))
+    () => alert("Axial: Article copied! Press Ctrl+V in Axial."),
+    () => prompt("Copy article text for Axial:", output.slice(0, 2000))
   );
 })();

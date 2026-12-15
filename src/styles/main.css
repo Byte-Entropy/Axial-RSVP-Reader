@@ -930,6 +930,53 @@ body.theatre-active .shortcuts-hint {
   text-decoration: underline;
 }
 
+.quarantine-table-wrap {
+  width: 100%;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  scrollbar-width: none;
+}
+
+.quarantine-table-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.quarantine-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.quarantine-table th,
+.quarantine-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.quarantine-table th:last-child,
+.quarantine-table td:last-child {
+  border-right: none;
+}
+
+.quarantine-table tr:last-child td {
+  border-bottom: none;
+}
+
+.quarantine-table thead th {
+  background: var(--bg-surface-elevated);
+  font-weight: 700;
+  color: var(--text-primary);
+  position: sticky;
+  top: 0;
+}
+
 .progress-track.interactive {
   cursor: pointer;
   touch-action: none;
@@ -1848,10 +1895,6 @@ kbd {
   #step-sent-fwd-btn  { grid-column: 3; grid-row: 3; }
   #step-para-fwd-btn  { grid-column: 4; grid-row: 3; }
 
-  #shortcuts-btn {
-    display: none;
-  }
-
   .hint-touch {
     display: inline;
   }
@@ -1877,12 +1920,8 @@ kbd {
   }
 }
 
-/* Hide keyboard shortcuts trigger on touch-only devices */
+/* Touch-only hint adjustments (Help stays visible for Quick Tour on mobile) */
 @media (hover: none) and (pointer: coarse) {
-  #shortcuts-btn {
-    display: none;
-  }
-
   .hint-touch {
     display: inline;
   }
@@ -1890,6 +1929,64 @@ kbd {
   .hint-desktop {
     display: none;
   }
+}
+
+/* Interactive Spotlight Walkthrough Overlay */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  pointer-events: auto;
+  animation: modalFadeIn 220ms ease;
+}
+
+.tour-spotlight {
+  position: fixed;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--accent-primary);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.78);
+  pointer-events: none;
+  transition:
+    top 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] .tour-spotlight {
+  box-shadow: 0 0 0 9999px rgba(11, 11, 13, 0.56);
+}
+
+.tour-card {
+  position: fixed;
+  width: min(340px, calc(100vw - 24px));
+  z-index: 125;
+  border-color: var(--border-strong);
+  gap: 10px;
+  transition:
+    top 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    left 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tour-body {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.tour-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 /* Landscape phone / compact tablet orientation safety */

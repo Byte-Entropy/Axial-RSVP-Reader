@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build UltraSpeedReader Android ARM64 debug APK locally and install via ADB if connected.
+# Build Axial Android ARM64 debug APK locally and install via ADB if connected.
 # Prerequisites on Arch Linux:
 #   yay -S rustup jdk17-openjdk cargo-binstall android-tools
 #   rustup default stable && rustup target add aarch64-linux-android
@@ -110,7 +110,7 @@ done
 cat > "$ANDROID_RES/values/themes.xml" <<'EOF'
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme: dark status bar & safe inset below system bars -->
-    <style name="Theme.ultra_speed_reader" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.axial" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:statusBarColor">#050506</item>
         <item name="android:navigationBarColor">#050506</item>
         <item name="android:windowLightStatusBar">false</item>
@@ -137,10 +137,10 @@ if command -v adb >/dev/null 2>&1; then
     echo "==> Installing APK to connected Android device ($ADB_SERIAL) via adb..."
     if ! adb -s "$ADB_SERIAL" install -r "$APK_PATH"; then
       echo "==> Signature mismatch with previously installed build — uninstalling old package and reinstalling..."
-      adb -s "$ADB_SERIAL" uninstall io.github.ultraspeedreader.app || true
+      adb -s "$ADB_SERIAL" uninstall io.github.axial.reader || true
       adb -s "$ADB_SERIAL" install -r "$APK_PATH"
     fi
-    echo "==> Installed! Launch UltraSpeedReader on your device."
+    echo "==> Installed! Launch Axial on your device."
   else
     echo "==> No authorized ADB device connected. Connect your phone with USB debugging enabled and run:"
     echo "    adb install -r \"$APK_PATH\""

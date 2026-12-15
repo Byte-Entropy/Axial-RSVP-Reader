@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-echo "==> Checking prerequisites for UltraSpeedReader (Linux)..."
+echo "==> Checking prerequisites for Axial (Linux)..."
 
 missing=0
 if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
@@ -31,10 +31,10 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 
-echo "==> Building UltraSpeedReader release binary..."
+echo "==> Building Axial release binary..."
 cargo build --release --manifest-path "$REPO_ROOT/src-tauri/Cargo.toml"
 
-LAUNCHER="$REPO_ROOT/Launch_UltraSpeedReader.sh"
+LAUNCHER="$REPO_ROOT/Launch_Axial.sh"
 chmod +x "$LAUNCHER"
 
 # Install desktop entry & hicolor icon so Wayland/X11 taskbars display the app icon
@@ -42,17 +42,17 @@ XDG_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 ICON_DIR="$XDG_DATA/icons/hicolor/512x512/apps"
 APP_DIR="$XDG_DATA/applications"
 mkdir -p "$ICON_DIR" "$APP_DIR"
-cp "$REPO_ROOT/src-tauri/icons/icon.png" "$ICON_DIR/ultra-speed-reader.png"
-cat > "$APP_DIR/ultra-speed-reader.desktop" <<EOF
+cp "$REPO_ROOT/src-tauri/icons/icon.png" "$ICON_DIR/axial.png"
+cat > "$APP_DIR/axial.desktop" <<EOF
 [Desktop Entry]
-Name=UltraSpeedReader
-Comment=Fast, structure-aware RSVP speed reader
-Exec=$REPO_ROOT/target/release/ultra-speed-reader
-Icon=$ICON_DIR/ultra-speed-reader.png
+Name=Axial
+Comment=Axial — Fast, structure-aware RSVP speed reader
+Exec=$REPO_ROOT/target/release/axial
+Icon=$ICON_DIR/axial.png
 Terminal=false
 Type=Application
 Categories=Office;Education;Utility;
-StartupWMClass=ultra-speed-reader
+StartupWMClass=axial
 EOF
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f "$XDG_DATA/icons/hicolor" 2>/dev/null || true

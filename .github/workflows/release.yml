@@ -1,4 +1,4 @@
-name: Release UltraSpeedReader
+name: Release Axial
 
 on:
   push:
@@ -83,7 +83,7 @@ jobs:
           for name in ic_launcher ic_launcher_round; do
             printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n' > "gen/android/app/src/main/res/mipmap-anydpi-v26/${name}.xml"
           done
-          printf '<resources xmlns:tools="http://schemas.android.com/tools">\n    <style name="Theme.ultra_speed_reader" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:statusBarColor">#050506</item>\n        <item name="android:navigationBarColor">#050506</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>\n    </style>\n</resources>\n' > gen/android/app/src/main/res/values/themes.xml
+          printf '<resources xmlns:tools="http://schemas.android.com/tools">\n    <style name="Theme.axial" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:statusBarColor">#050506</item>\n        <item name="android:navigationBarColor">#050506</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>\n    </style>\n</resources>\n' > gen/android/app/src/main/res/values/themes.xml
           cargo tauri android build --apk --debug --target aarch64
 
       - name: Locate APK
@@ -94,8 +94,8 @@ jobs:
             echo "APK not found!" >&2
             exit 1
           fi
-          cp "$APK_PATH" UltraSpeedReader-android-arm64.apk
-          echo "path=UltraSpeedReader-android-arm64.apk" >> "$GITHUB_OUTPUT"
+          cp "$APK_PATH" Axial-android-arm64.apk
+          echo "path=Axial-android-arm64.apk" >> "$GITHUB_OUTPUT"
 
       - name: Upload Android APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -116,6 +116,9 @@ jobs:
             args: ""
           - label: Windows
             platform: windows-latest
+            args: ""
+          - label: macOS
+            platform: macos-latest
             args: ""
     runs-on: ${{ matrix.platform }}
     steps:
@@ -141,8 +144,58 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "UltraSpeedReader ${{ github.ref_name }}"
-          releaseBody: "Desktop bundles and Android APK for UltraSpeedReader ${{ github.ref_name }}."
+          releaseName: "Axial ${{ github.ref_name }}"
+          releaseBody: "Desktop bundles (Linux, Windows, macOS) and Android APK for Axial ${{ github.ref_name }}."
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
+
+  build-ios-unsigned:
+    name: Build iOS (Unsigned App Archive)
+    needs: test
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust with iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ios-arm64
+
+      - name: Install cargo-binstall
+        uses: taiki-e/install-action@cargo-binstall
+
+      - name: Install Tauri CLI v2 (prebuilt)
+        run: cargo binstall tauri-cli --version "^2" --no-confirm
+
+      - name: Initialize & Build Unsigned iOS App
+        working-directory: src-tauri
+        run: |
+          cargo tauri ios init --ci
+          cargo tauri icon icons/icon.png || true
+          cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package Unsigned IPA
+        id: ios
+        run: |
+          APP_DIR="$(find src-tauri/gen/apple/build -name '*.app' -type d | head -n 1)"
+          if [ -z "$APP_DIR" ]; then
+            echo "No .app bundle found; skipping IPA upload" >&2
+            exit 1
+          fi
+          mkdir -p Payload
+          cp -R "$APP_DIR" Payload/
+          zip -r -q Axial-ios-unsigned.ipa Payload
+          echo "path=Axial-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Unsigned iOS IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && steps.ios.outputs.path != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.ios.outputs.path }}

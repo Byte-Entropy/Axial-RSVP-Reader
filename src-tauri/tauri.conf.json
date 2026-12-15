@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "UltraSpeedReader",
-  "version": "0.2.0",
-  "identifier": "io.github.ultraspeedreader.app",
+  "productName": "Axial",
+  "version": "3.5.0",
+  "identifier": "io.github.axial.reader",
   "build": {
     "frontendDist": "../src"
   },
@@ -10,12 +10,12 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "UltraSpeedReader",
+        "title": "Axial — RSVP Reader",
         "width": 920,
         "height": 680,
         "minWidth": 420,
         "minHeight": 520,
-        "backgroundColor": "#121212",
+        "backgroundColor": "#050506",
         "resizable": true
       }
     ],
