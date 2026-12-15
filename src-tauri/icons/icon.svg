@@ -20,77 +20,59 @@
     <rect x="0" y="0" width="512" height="512" fill="#050506" />
   </g>
 
-  <!-- Layer 2: Top 3D Isometric Red Pillar -->
+  <!-- Layer 2: Top 3D Isometric Red Pillar (Centered on x=256) -->
   <g inkscape:groupmode="layer" inkscape:label="Top Pillar" id="layer-top-pillar">
-    <!-- Left bright face -->
+    <!-- Left lit face -->
     <polygon
-       points="206,0 256,0 256,154 206,126"
-       fill="#F0362A" />
-    <!-- Right shaded face -->
+       points="204,0 256,0 256,154 204,126"
+       fill="#E83B2E" />
+    <!-- Right deep shaded face -->
     <polygon
-       points="256,0 314,0 314,114 256,154"
-       fill="#8B120C" />
-    <!-- Crisp structural edge lines -->
-    <polyline
-       points="206,0 206,126 256,154 314,114 314,0"
-       fill="none"
-       stroke="#050506"
-       stroke-width="4"
-       stroke-linejoin="miter" />
+       points="256,0 308,0 308,126 256,154"
+       fill="#8B140E" />
+    <!-- Crisp architectural center crease -->
     <line
        x1="256" y1="0" x2="256" y2="154"
        stroke="#050506"
-       stroke-width="4" />
+       stroke-width="2.5" />
   </g>
 
-  <!-- Layer 3: Bottom 3D Isometric Red Pillar -->
+  <!-- Layer 3: Bottom 3D Isometric Red Pillar (Centered on x=256) -->
   <g inkscape:groupmode="layer" inkscape:label="Bottom Pillar" id="layer-bottom-pillar">
-    <!-- Top lit isometric cap face -->
+    <!-- Top lit isometric diamond cap -->
     <polygon
-       points="206,368 252,340 314,358 268,392"
-       fill="#FF4A3D" />
+       points="256,356 308,384 256,412 204,384"
+       fill="#FF5649" />
     <!-- Left bright vertical face -->
     <polygon
-       points="206,368 268,392 268,512 206,512"
-       fill="#F0362A" />
-    <!-- Right shaded vertical face -->
+       points="204,384 256,412 256,512 204,512"
+       fill="#E83B2E" />
+    <!-- Right deep shaded vertical face -->
     <polygon
-       points="268,392 314,358 314,512 268,512"
-       fill="#8B120C" />
-    <!-- Crisp structural edge lines -->
+       points="256,412 308,384 308,512 256,512"
+       fill="#8B140E" />
+    <!-- Crisp architectural creases -->
     <polyline
-       points="206,512 206,368 252,340 314,358 314,512"
+       points="204,384 256,412 308,384"
        fill="none"
        stroke="#050506"
-       stroke-width="4"
-       stroke-linejoin="miter" />
-    <polyline
-       points="206,368 268,392 314,358"
-       fill="none"
-       stroke="#050506"
-       stroke-width="4"
+       stroke-width="2.5"
        stroke-linejoin="miter" />
     <line
-       x1="268" y1="392" x2="268" y2="512"
+       x1="256" y1="412" x2="256" y2="512"
        stroke="#050506"
-       stroke-width="4" />
+       stroke-width="2.5" />
   </g>
 
-  <!-- Layer 4: Stylized Geometric White 'A' (Centered Focal Anchor) -->
+  <!-- Layer 4: Engineered Geometric Typographic 'A' (Sharp filled paths) -->
   <g inkscape:groupmode="layer" inkscape:label="Letter A" id="layer-letter-a">
-    <!-- Left & Right legs meeting at a sharp apex -->
-    <polyline
-       points="212,318 256,188 308,312"
-       fill="none"
-       stroke="#F7F7F8"
-       stroke-width="11"
-       stroke-linecap="round"
-       stroke-linejoin="round" />
-    <!-- Signature dynamic angled crossbar extending slightly past the left leg -->
-    <line
-       x1="196" y1="248" x2="296" y2="278"
-       stroke="#F7F7F8"
-       stroke-width="9.5"
-       stroke-linecap="round" />
+    <!-- Left & right tapered geometric legs with crisp flat apex & flat baselines -->
+    <path
+       d="M 248,184 L 264,184 L 314,324 L 293,324 L 256,214 L 219,324 L 198,324 Z"
+       fill="#F7F7F8" />
+    <!-- Signature dynamic angled crossbar with sharp architectural terminals -->
+    <polygon
+       points="188,256 297,285 301,299 184,270"
+       fill="#F7F7F8" />
   </g>
 </svg>
