@@ -174,12 +174,15 @@ jobs:
       - name: Install Tauri CLI v2 (prebuilt)
         run: cargo binstall tauri-cli --version "^2" --no-confirm
 
+      - name: Install XcodeGen & CocoaPods natively on ARM64
+        run: arch -arm64 brew install xcodegen cocoapods
+
       - name: Initialize & Build Unsigned iOS App
         working-directory: src-tauri
         run: |
-          cargo tauri ios init --ci
-          cargo tauri icon icons/icon.png || true
-          cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          arch -arm64 cargo tauri ios init --ci
+          arch -arm64 cargo tauri icon icons/icon.png || true
+          arch -arm64 cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
       - name: Package Unsigned IPA
         id: ios
