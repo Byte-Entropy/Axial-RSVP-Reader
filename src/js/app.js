@@ -832,7 +832,14 @@ export function initApp(doc = document, win = window, options = {}) {
   function updateChart() {
     renderSpeedChart(els.speedChartSvg, speedSamples, currentTargetWpm);
     if (els.chartMeta) {
-      els.chartMeta.textContent = `${speedSamples.length} words`;
+      if (speedSamples.length === 0) {
+        els.chartMeta.textContent = "0 samples";
+      } else {
+        const wpms = speedSamples.map((s) => s.wpm);
+        const minW = Math.min(...wpms);
+        const avgW = Math.round(wpms.reduce((a, b) => a + b, 0) / wpms.length);
+        els.chartMeta.textContent = `MIN ${minW} · AVG ${avgW} · TGT ${currentTargetWpm}`;
+      }
     }
   }
 
@@ -1777,6 +1784,25 @@ export function initApp(doc = document, win = window, options = {}) {
       void loadMoreSentencesDown();
     }
   }, { passive: true });
+
+  // Tactile color-inversion feedback on all interactive buttons/chips/pills (noticeable even on quick touch taps)
+  const INVERT_SELECTOR = ".btn, .toggle-chip, .outline-tray-pill, .toc-item-btn, .preview-word, .preview-eye-btn, .layout-eye-btn";
+  const pressedTimestamps = new WeakMap();
+  doc.addEventListener("pointerdown", (event) => {
+    const target = event.target?.closest?.(INVERT_SELECTOR);
+    if (!target) return;
+    target.classList.add("is-pressed");
+    pressedTimestamps.set(target, Date.now());
+  }, { passive: true });
+  const releasePressed = (event) => {
+    const target = event.target?.closest?.(INVERT_SELECTOR);
+    if (!target || !target.classList.contains("is-pressed")) return;
+    const elapsed = Date.now() - (pressedTimestamps.get(target) || 0);
+    const remaining = Math.max(0, 170 - elapsed);
+    win.setTimeout(() => target.classList.remove("is-pressed"), remaining);
+  };
+  doc.addEventListener("pointerup", releasePressed, { passive: true });
+  doc.addEventListener("pointercancel", releasePressed, { passive: true });
 
   // Clean up tooltips on phone/iPad orientation changes or resize
   win.addEventListener("resize", hideTouchTooltip, { passive: true });

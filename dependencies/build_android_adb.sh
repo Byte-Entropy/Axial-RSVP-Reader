@@ -111,8 +111,8 @@ cat > "$ANDROID_RES/values/themes.xml" <<'EOF'
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme: dark status bar & safe inset below system bars -->
     <style name="Theme.ultra_speed_reader" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:statusBarColor">#121212</item>
-        <item name="android:navigationBarColor">#121212</item>
+        <item name="android:statusBarColor">#050506</item>
+        <item name="android:navigationBarColor">#050506</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
     </style>
