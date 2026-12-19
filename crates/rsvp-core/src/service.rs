@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::books::{
-    index_book_from_file, ActiveBookContext, BookIndex, BookStore, IndexedBookPayload,
-    LibraryCatalog,
+    index_book_from_file, ActiveBookContext, BookIndex, BookSearchHit, BookStore,
+    IndexedBookPayload, LibraryCatalog, UploadStaging,
 };
 use crate::ingest::{decode_base64, parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
@@ -38,6 +38,7 @@ struct ActiveBookState {
 pub struct AppService {
     storage: Storage,
     books: BookStore,
+    uploads: UploadStaging,
     session: ReaderSession,
     active_book: Option<ActiveBookState>,
 }
@@ -45,7 +46,8 @@ pub struct AppService {
 impl AppService {
     pub fn new(data_dir: PathBuf) -> Self {
         let storage = Storage::new(data_dir.clone());
-        let books = BookStore::new(data_dir);
+        let books = BookStore::new(data_dir.clone());
+        let uploads = UploadStaging::new(data_dir);
         let mut session = ReaderSession::new();
         let cfg = storage.load_config();
         session.configure(
@@ -69,6 +71,7 @@ impl AppService {
         Self {
             storage,
             books,
+            uploads,
             session,
             active_book: None,
         }
@@ -230,6 +233,52 @@ impl AppService {
             self.active_book = None;
         }
         self.books.delete_book(book_id)
+    }
+
+    pub fn search_book(
+        &self,
+        book_id: &str,
+        query: &str,
+        max_hits: usize,
+    ) -> Result<Vec<BookSearchHit>, String> {
+        self.books.search_book(book_id, query, max_hits)
+    }
+
+    pub fn begin_file_upload(&mut self, filename: &str) -> Result<String, String> {
+        self.uploads.begin(filename)
+    }
+
+    pub fn append_file_chunk(
+        &mut self,
+        upload_id: &str,
+        chunk_b64: &str,
+    ) -> Result<usize, String> {
+        let bytes = decode_base64(chunk_b64)?;
+        self.uploads.append(upload_id, &bytes)
+    }
+
+    pub fn take_staged_upload(&mut self, upload_id: &str) -> Result<(String, PathBuf), String> {
+        self.uploads.take_staged(upload_id)
+    }
+
+    pub fn cancel_file_upload(&mut self, upload_id: &str) {
+        self.uploads.cancel(upload_id);
+    }
+
+    pub fn finish_file_upload(&mut self, upload_id: &str) -> Result<ParsedDocument, String> {
+        let (filename, path) = self.uploads.take_staged(upload_id)?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Failed reading staged upload: {e}"))?;
+        let _ = std::fs::remove_file(&path);
+        parse_file(&filename, &bytes)
+    }
+
+    pub fn finish_book_upload(&mut self, upload_id: &str) -> Result<BookIndex, String> {
+        let (filename, path) = self.uploads.take_staged(upload_id)?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Failed reading staged book upload: {e}"))?;
+        let _ = std::fs::remove_file(&path);
+        self.import_book(&filename, &bytes)
     }
 
     pub fn open_book_chapter(

@@ -1034,6 +1034,101 @@ fn infer_chapter_title_from_text(text: &str, fallback_idx: usize) -> String {
     format!("Chapter {}", fallback_idx + 1)
 }
 
+fn normalize_epub_href(href: &str) -> String {
+    let no_frag = href.split('#').next().unwrap_or(href);
+    let trimmed = no_frag.trim().trim_start_matches("./").replace("%20", " ");
+    trimmed
+        .rsplit('/')
+        .next()
+        .unwrap_or(&trimmed)
+        .to_ascii_lowercase()
+}
+
+fn parse_ncx_toc(xml: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let mut reader = Reader::from_str(xml);
+    let mut in_nav_label = false;
+    let mut in_text = false;
+    let mut pending_label = String::new();
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                b"navLabel" => {
+                    in_nav_label = true;
+                    pending_label.clear();
+                }
+                b"text" if in_nav_label => in_text = true,
+                b"content" => {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"src" {
+                            let src = attr.unescape_value().unwrap_or_default().to_string();
+                            let lbl = pending_label.trim().to_string();
+                            if !lbl.is_empty() {
+                                map.entry(normalize_epub_href(&src)).or_insert(lbl);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Empty(e)) => {
+                if e.local_name().as_ref() == b"content" {
+                    for attr in e.attributes().flatten() {
+                        if attr.key.as_ref() == b"src" {
+                            let src = attr.unescape_value().unwrap_or_default().to_string();
+                            let lbl = pending_label.trim().to_string();
+                            if !lbl.is_empty() {
+                                map.entry(normalize_epub_href(&src)).or_insert(lbl);
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(Event::Text(t)) if in_text => {
+                pending_label.push_str(&t.unescape().unwrap_or_default());
+            }
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                b"text" => in_text = false,
+                b"navLabel" => in_nav_label = false,
+                _ => {}
+            },
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    map
+}
+
+fn parse_nav_xhtml_toc(html: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    while let Some(rel) = lower[cursor..].find("<a") {
+        let start = cursor + rel;
+        let Some(open_end_rel) = find_html_tag_end(&html[start..]) else {
+            break;
+        };
+        let open_end = start + open_end_rel + 1;
+        let open_tag = &html[start..open_end];
+        let Some(close_rel) = lower[open_end..].find("</a>") else {
+            break;
+        };
+        let inner = strip_inline_html_tags(&html[open_end..open_end + close_rel]);
+        let label = decode_html_entities(inner.trim())
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let Some(href) = extract_html_attr(open_tag, "href") {
+            if !label.is_empty() && label.chars().count() <= 100 {
+                map.entry(normalize_epub_href(&href)).or_insert(label);
+            }
+        }
+        cursor = open_end + close_rel + 4;
+    }
+    map
+}
+
 /// Extracts an EPUB into structured `(title, author, chapters)` in spine order so long books
 /// can be chapter-indexed and lazily loaded without flattening into a single giant string.
 pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
@@ -1055,7 +1150,7 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
         .map(|(dir, _)| format!("{dir}/"))
         .unwrap_or_default();
 
-    // 2. Parse OPF manifest + spine order + title/author metadata
+    // 2. Parse OPF manifest + spine order + title/author + TOC manifest entries (nav/ncx)
     let mut opf_xml = String::new();
     archive
         .by_name(&opf_path)
@@ -1067,13 +1162,15 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
     let mut spine: Vec<String> = Vec::new();
     let mut title: Option<String> = None;
     let mut author: Option<String> = None;
+    let mut nav_href: Option<String> = None;
+    let mut ncx_href: Option<String> = None;
 
     let mut reader = Reader::from_str(&opf_xml);
     let mut in_title = false;
     let mut in_creator = false;
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) => {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
                 if name == "title" {
                     in_title = true;
@@ -1082,6 +1179,8 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
                 } else if name == "item" {
                     let mut id = None;
                     let mut href = None;
+                    let mut media_type = String::new();
+                    let mut props = String::new();
                     for attr in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(attr.key.as_ref());
                         let v = attr.unescape_value().unwrap_or_default().to_string();
@@ -1089,34 +1188,19 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
                             id = Some(v);
                         } else if k == "href" {
                             href = Some(v);
+                        } else if k == "media-type" {
+                            media_type = v.to_ascii_lowercase();
+                        } else if k == "properties" {
+                            props = v.to_ascii_lowercase();
                         }
                     }
                     if let (Some(i), Some(h)) = (id, href) {
-                        manifest.insert(i, h);
-                    }
-                } else if name == "itemref" {
-                    for attr in e.attributes().flatten() {
-                        if attr.key.as_ref() == b"idref" {
-                            spine.push(attr.unescape_value().unwrap_or_default().to_string());
+                        if props.split_whitespace().any(|p| p == "nav") {
+                            nav_href = Some(h.clone());
                         }
-                    }
-                }
-            }
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
-                if name == "item" {
-                    let mut id = None;
-                    let mut href = None;
-                    for attr in e.attributes().flatten() {
-                        let k = String::from_utf8_lossy(attr.key.as_ref());
-                        let v = attr.unescape_value().unwrap_or_default().to_string();
-                        if k == "id" {
-                            id = Some(v);
-                        } else if k == "href" {
-                            href = Some(v);
+                        if media_type.contains("dtbncx") || h.to_ascii_lowercase().ends_with(".ncx") {
+                            ncx_href = Some(h.clone());
                         }
-                    }
-                    if let (Some(i), Some(h)) = (id, href) {
                         manifest.insert(i, h);
                     }
                 } else if name == "itemref" {
@@ -1147,9 +1231,35 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
                     in_creator = false;
                 }
             }
-            Ok(Event::Eof) => break,
-            Err(_) => break,
+            Ok(Event::Eof) | Err(_) => break,
             _ => {}
+        }
+    }
+
+    // 2b. Load EPUB 3 nav.xhtml or EPUB 2 toc.ncx chapter labels if present
+    let mut toc_titles: HashMap<String, String> = HashMap::new();
+    if let Some(ref href) = nav_href {
+        for cand in [format!("{opf_dir}{href}"), href.clone()] {
+            if let Ok(mut entry) = archive.by_name(&cand) {
+                let mut nav_html = String::new();
+                if entry.read_to_string(&mut nav_html).is_ok() {
+                    toc_titles.extend(parse_nav_xhtml_toc(&nav_html));
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(ref href) = ncx_href {
+        for cand in [format!("{opf_dir}{href}"), href.clone()] {
+            if let Ok(mut entry) = archive.by_name(&cand) {
+                let mut ncx_xml = String::new();
+                if entry.read_to_string(&mut ncx_xml).is_ok() {
+                    for (k, v) in parse_ncx_toc(&ncx_xml) {
+                        toc_titles.entry(k).or_insert(v);
+                    }
+                    break;
+                }
+            }
         }
     }
 
@@ -1176,9 +1286,15 @@ pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
             if found {
                 let parsed = parse_html(&html);
                 if !parsed.text.trim().is_empty() {
-                    let ch_title = parsed
-                        .title
-                        .filter(|t| !t.trim().is_empty() && t.chars().count() <= 90)
+                    let norm_href = normalize_epub_href(href);
+                    let ch_title = toc_titles
+                        .get(&norm_href)
+                        .cloned()
+                        .or_else(|| {
+                            parsed
+                                .title
+                                .filter(|t| !t.trim().is_empty() && t.chars().count() <= 90)
+                        })
                         .unwrap_or_else(|| infer_chapter_title_from_text(&parsed.text, chapters.len()));
                     chapters.push((ch_title, parsed.text));
                 }
@@ -1740,11 +1856,135 @@ fn extract_pdf_page_spans(
     Some((page_width, spans))
 }
 
+fn resolve_dest_page_num(
+    doc: &lopdf::Document,
+    dest_obj: &lopdf::Object,
+    page_id_to_num: &HashMap<lopdf::ObjectId, usize>,
+) -> Option<usize> {
+    let resolved = match dest_obj {
+        lopdf::Object::Reference(id) => doc.get_object(*id).ok()?,
+        other => other,
+    };
+    if let Ok(arr) = resolved.as_array() {
+        if let Some(first) = arr.first() {
+            if let Ok(page_ref) = first.as_reference() {
+                return page_id_to_num.get(&page_ref).copied();
+            }
+            if let Ok(idx) = first.as_i64() {
+                if idx >= 0 {
+                    return Some((idx as usize) + 1);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn walk_pdf_outline_node(
+    doc: &lopdf::Document,
+    node_id: lopdf::ObjectId,
+    depth: usize,
+    page_id_to_num: &HashMap<lopdf::ObjectId, usize>,
+    visited: &mut std::collections::HashSet<lopdf::ObjectId>,
+    out: &mut Vec<(String, usize)>,
+) {
+    if depth > 2 || out.len() >= 250 {
+        return;
+    }
+    let mut cur = Some(node_id);
+    while let Some(id) = cur {
+        if !visited.insert(id) {
+            break;
+        }
+        let Ok(dict) = doc.get_dictionary(id) else {
+            break;
+        };
+        let title = dict
+            .get(b"Title")
+            .ok()
+            .map(extract_pdf_string_bytes)
+            .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+            .unwrap_or_default();
+
+        let page_num = dict
+            .get(b"Dest")
+            .ok()
+            .and_then(|d| resolve_dest_page_num(doc, d, page_id_to_num))
+            .or_else(|| {
+                let act = dict.get(b"A").ok()?;
+                let act_dict = match act {
+                    lopdf::Object::Reference(rid) => doc.get_dictionary(*rid).ok()?,
+                    lopdf::Object::Dictionary(d) => d,
+                    _ => return None,
+                };
+                act_dict
+                    .get(b"D")
+                    .ok()
+                    .and_then(|d| resolve_dest_page_num(doc, d, page_id_to_num))
+            });
+
+        if !title.is_empty() && title.chars().count() <= 100 {
+            if let Some(pnum) = page_num {
+                out.push((title, pnum));
+            }
+        }
+
+        if let Ok(first_child) = dict.get(b"First").and_then(lopdf::Object::as_reference) {
+            walk_pdf_outline_node(doc, first_child, depth + 1, page_id_to_num, visited, out);
+        }
+
+        cur = dict
+            .get(b"Next")
+            .ok()
+            .and_then(|o| o.as_reference().ok());
+    }
+}
+
+fn extract_pdf_outlines(doc: &lopdf::Document) -> Vec<(String, usize)> {
+    let mut page_id_to_num = HashMap::new();
+    for (idx, (_pnum, pid)) in doc.get_pages().into_iter().enumerate() {
+        page_id_to_num.insert(pid, idx + 1);
+    }
+    let Ok(root_ref) = doc.trailer.get(b"Root").and_then(lopdf::Object::as_reference) else {
+        return Vec::new();
+    };
+    let Ok(catalog) = doc.get_dictionary(root_ref) else {
+        return Vec::new();
+    };
+    let Ok(outlines_ref) = catalog.get(b"Outlines").and_then(lopdf::Object::as_reference) else {
+        return Vec::new();
+    };
+    let Ok(outlines_dict) = doc.get_dictionary(outlines_ref) else {
+        return Vec::new();
+    };
+    let Ok(first_ref) = outlines_dict.get(b"First").and_then(lopdf::Object::as_reference) else {
+        return Vec::new();
+    };
+
+    let mut visited = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    walk_pdf_outline_node(doc, first_ref, 0, &page_id_to_num, &mut visited, &mut out);
+    out
+}
+
+fn detect_scanned_pages(pages: &[String]) -> Vec<usize> {
+    let mut scanned = Vec::new();
+    for (idx, p) in pages.iter().enumerate() {
+        let alpha_count = p.chars().filter(|c| c.is_alphanumeric()).count();
+        if alpha_count < 20 {
+            scanned.push(idx + 1);
+        }
+    }
+    scanned
+}
+
 #[derive(Debug, Clone)]
 pub struct ExtractedPdfBook {
     pub title: Option<String>,
     pub author: Option<String>,
     pub pages: Vec<String>,
+    pub outlines: Vec<(String, usize)>,
+    pub scanned_pages: Vec<usize>,
 }
 
 /// Resilient multi-tier per-page PDF extractor built for 500+ page books and academic papers.
@@ -1753,6 +1993,16 @@ pub struct ExtractedPdfBook {
 /// 3. Falls back to per-page `lopdf::Document::extract_text` (never aborts on one broken page).
 /// 4. Final fallback uses decoded single-column content-stream spans from `lopdf`.
 pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
+    extract_pdf_pages_inner(bytes, false)
+}
+
+/// Variant for the Books engine that also accepts image-only/scanned PDFs (returning empty page
+/// slots with `scanned_pages` populated so lazy OCR can hydrate chapters on demand).
+pub fn extract_pdf_pages_allow_scanned(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
+    extract_pdf_pages_inner(bytes, true)
+}
+
+fn extract_pdf_pages_inner(bytes: &[u8], allow_scanned_only: bool) -> Result<ExtractedPdfBook, String> {
     let lopdf_doc = load_lopdf_doc(bytes);
     let title = lopdf_doc
         .as_ref()
@@ -1760,6 +2010,10 @@ pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
     let author = lopdf_doc
         .as_ref()
         .and_then(|d| extract_pdf_info_string(d, b"Author"));
+    let outlines = lopdf_doc
+        .as_ref()
+        .map(extract_pdf_outlines)
+        .unwrap_or_default();
 
     // Tier 1: inspect spans page-by-page (skipping malformed/image-only pages gracefully)
     let mut span_pages: Vec<String> = Vec::new();
@@ -1779,10 +2033,13 @@ pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
         if any_two_col {
             let joined = span_pages.join("\n\n");
             if is_readable_text(&joined, 80, 0.85) {
+                let scanned_pages = detect_scanned_pages(&span_pages);
                 return Ok(ExtractedPdfBook {
                     title,
                     author,
                     pages: span_pages,
+                    outlines,
+                    scanned_pages,
                 });
             }
         }
@@ -1805,10 +2062,13 @@ pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
         } else {
             vec![pdf_extract_raw]
         };
+        let scanned_pages = detect_scanned_pages(&pages);
         return Ok(ExtractedPdfBook {
             title,
             author,
             pages,
+            outlines,
+            scanned_pages,
         });
     }
 
@@ -1831,10 +2091,13 @@ pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
         if non_empty > 0 {
             let joined = lopdf_pages.join("\n\n");
             if is_readable_text(&joined, 10, 0.65) {
+                let scanned_pages = detect_scanned_pages(&lopdf_pages);
                 return Ok(ExtractedPdfBook {
                     title,
                     author,
                     pages: lopdf_pages,
+                    outlines,
+                    scanned_pages,
                 });
             }
         }
@@ -1844,11 +2107,32 @@ pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
     if !span_pages.is_empty() {
         let joined = span_pages.join("\n\n");
         if is_readable_text(&joined, 10, 0.70) {
+            let scanned_pages = detect_scanned_pages(&span_pages);
             return Ok(ExtractedPdfBook {
                 title,
                 author,
                 pages: span_pages,
+                outlines,
+                scanned_pages,
             });
+        }
+    }
+
+    // Tier 5 (Books hybrid OCR mode): accept valid multi-page scanned PDF so lazy OCR can hydrate it
+    if allow_scanned_only {
+        if let Some(ref doc) = lopdf_doc {
+            let page_count = doc.get_pages().len();
+            if page_count > 0 {
+                let pages = vec![String::new(); page_count];
+                let scanned_pages = (1..=page_count).collect();
+                return Ok(ExtractedPdfBook {
+                    title,
+                    author,
+                    pages,
+                    outlines,
+                    scanned_pages,
+                });
+            }
         }
     }
 

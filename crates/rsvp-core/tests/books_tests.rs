@@ -262,3 +262,77 @@ fn pinned_history_survives_clear_and_eviction_and_backup_roundtrips() {
     assert_eq!(restored.bookmarks.len(), 1);
 }
 
+#[test]
+fn epub_toc_ncx_titles_zlib_cache_and_chunked_streaming_upload_work() {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default();
+        zip.start_file("META-INF/container.xml", opts).unwrap();
+        zip.write_all(
+            br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+        )
+        .unwrap();
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(
+            br#"<package>
+              <metadata><dc:title>Guide</dc:title><dc:creator>Douglas Adams</dc:creator></metadata>
+              <manifest>
+                <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                <item id="c1" href="part1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="c2" href="part2.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="c1"/><itemref idref="c2"/></spine>
+            </package>"#,
+        )
+        .unwrap();
+        zip.start_file("OEBPS/toc.ncx", opts).unwrap();
+        zip.write_all(
+            br#"<ncx><navMap>
+              <navPoint id="n1"><navLabel><text>I. Earth Demolition</text></navLabel><content src="part1.xhtml#top"/></navPoint>
+              <navPoint id="n2"><navLabel><text>II. Heart of Gold</text></navLabel><content src="part2.xhtml"/></navPoint>
+            </navMap></ncx>"#,
+        )
+        .unwrap();
+        zip.start_file("OEBPS/part1.xhtml", opts).unwrap();
+        zip.write_all(b"<html><body><p>Bulldozers waited outside Arthur Dent's house.</p></body></html>")
+            .unwrap();
+        zip.start_file("OEBPS/part2.xhtml", opts).unwrap();
+        zip.write_all(b"<html><body><p>Infinite improbability drive engaged cleanly.</p></body></html>")
+            .unwrap();
+        zip.finish().unwrap();
+    }
+    let epub_bytes = buf.into_inner();
+
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+
+    // Stream upload in 3 chunks
+    let up_id = svc.begin_file_upload("guide.epub").unwrap();
+    let third = epub_bytes.len() / 3;
+    svc.append_file_chunk(&up_id, &encode_base64(&epub_bytes[..third])).unwrap();
+    svc.append_file_chunk(&up_id, &encode_base64(&epub_bytes[third..third * 2])).unwrap();
+    svc.append_file_chunk(&up_id, &encode_base64(&epub_bytes[third * 2..])).unwrap();
+
+    let indexed = svc.finish_book_upload(&up_id).unwrap();
+    assert_eq!(indexed.chapters.len(), 2);
+    assert_eq!(indexed.chapters[0].title, "I. Earth Demolition");
+    assert_eq!(indexed.chapters[1].title, "II. Heart of Gold");
+
+    // Verify chapters are stored as deflate-compressed .zlib files on disk
+    let zlib_ch0 = dir
+        .path()
+        .join("books")
+        .join(&indexed.summary.id)
+        .join("chapters")
+        .join("0000.zlib");
+    assert!(zlib_ch0.exists(), "expected compressed chapter cache file");
+
+    // Search across compressed chapters finds exact match
+    let hits = svc.search_book(&indexed.summary.id, "improbability", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].chapter_index, 1);
+    assert_eq!(hits[0].chapter_title, "II. Heart of Gold");
+}
+
+

@@ -113,6 +113,59 @@ pub async fn import_book_b64(
     lock_service(&state)?.commit_indexed_book(payload)
 }
 
+#[tauri::command]
+pub fn begin_file_upload(state: State<'_, AppState>, filename: String) -> Result<String, String> {
+    lock_service(&state)?.begin_file_upload(&filename)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn append_file_chunk(
+    state: State<'_, AppState>,
+    upload_id: String,
+    chunk_b64: String,
+) -> Result<usize, String> {
+    lock_service(&state)?.append_file_chunk(&upload_id, &chunk_b64)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn finish_file_upload(
+    state: State<'_, AppState>,
+    upload_id: String,
+) -> Result<ParsedDocument, String> {
+    let (filename, path) = lock_service(&state)?.take_staged_upload(&upload_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Failed reading staged upload: {e}"))?;
+        let _ = std::fs::remove_file(&path);
+        rsvp_core::ingest::parse_file(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Background file parsing failed: {e}"))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn finish_book_upload(
+    state: State<'_, AppState>,
+    upload_id: String,
+) -> Result<BookIndex, String> {
+    let (filename, path) = lock_service(&state)?.take_staged_upload(&upload_id)?;
+    let payload = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Failed reading staged book upload: {e}"))?;
+        let _ = std::fs::remove_file(&path);
+        rsvp_core::books::index_book_from_file(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Background book indexing failed: {e}"))??;
+    lock_service(&state)?.commit_indexed_book(payload)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn cancel_file_upload(state: State<'_, AppState>, upload_id: String) -> Result<(), String> {
+    lock_service(&state)?.cancel_file_upload(&upload_id);
+    Ok(())
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn delete_book(
     state: State<'_, AppState>,

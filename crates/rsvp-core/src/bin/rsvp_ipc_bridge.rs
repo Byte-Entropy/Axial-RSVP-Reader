@@ -152,6 +152,44 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let index = service.import_book_b64(filename, bytes_b64)?;
             Ok(serde_json::to_value(index).unwrap())
         }
+        "begin_file_upload" => {
+            let filename = req.args["filename"]
+                .as_str()
+                .ok_or_else(|| "missing filename".to_string())?;
+            let id = service.begin_file_upload(filename)?;
+            Ok(serde_json::to_value(id).unwrap())
+        }
+        "append_file_chunk" => {
+            let upload_id = req.args["upload_id"]
+                .as_str()
+                .ok_or_else(|| "missing upload_id".to_string())?;
+            let chunk_b64 = req.args["chunk_b64"]
+                .as_str()
+                .ok_or_else(|| "missing chunk_b64".to_string())?;
+            let total = service.append_file_chunk(upload_id, chunk_b64)?;
+            Ok(serde_json::to_value(total).unwrap())
+        }
+        "finish_file_upload" => {
+            let upload_id = req.args["upload_id"]
+                .as_str()
+                .ok_or_else(|| "missing upload_id".to_string())?;
+            let doc = service.finish_file_upload(upload_id)?;
+            Ok(serde_json::to_value(doc).unwrap())
+        }
+        "finish_book_upload" => {
+            let upload_id = req.args["upload_id"]
+                .as_str()
+                .ok_or_else(|| "missing upload_id".to_string())?;
+            let index = service.finish_book_upload(upload_id)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "cancel_file_upload" => {
+            let upload_id = req.args["upload_id"]
+                .as_str()
+                .ok_or_else(|| "missing upload_id".to_string())?;
+            service.cancel_file_upload(upload_id);
+            Ok(serde_json::Value::Null)
+        }
         "delete_book" => {
             let book_id = req.args["book_id"]
                 .as_str()

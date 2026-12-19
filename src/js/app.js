@@ -1135,17 +1135,53 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   }
 
+  const STREAM_CHUNK_BYTES = 1536 * 1024; // 1.5 MB per chunk to keep WebView RAM tiny
+
+  async function streamFileChunks(file, onProgress = null) {
+    const uploadId = await invoke("begin_file_upload", { filename: file.name });
+    try {
+      const total = file.size || 0;
+      let offset = 0;
+      while (offset < total) {
+        const end = Math.min(total, offset + STREAM_CHUNK_BYTES);
+        const sliceBuf = await file.slice(offset, end).arrayBuffer();
+        const chunk_b64 = arrayBufferToBase64(sliceBuf);
+        await invoke("append_file_chunk", { upload_id: uploadId, chunk_b64 });
+        offset = end;
+        if (onProgress && total > 0) {
+          onProgress(Math.min(100, Math.round((offset / total) * 100)));
+        }
+      }
+      return uploadId;
+    } catch (err) {
+      try {
+        await invoke("cancel_file_upload", { upload_id: uploadId });
+      } catch {}
+      throw err;
+    }
+  }
+
   async function importBookFile(file) {
     if (!file || isIndexingBook) return;
     try {
       showBooksError("");
-      setBookIndexing(true, `Indexing "${file.name}" into cached chapters…`);
-      const buf = await file.arrayBuffer();
-      const bytes_b64 = arrayBufferToBase64(buf);
-      const indexed = await invoke("import_book_b64", {
-        filename: file.name,
-        bytes_b64,
-      });
+      setBookIndexing(true, `Preparing "${file.name}"…`);
+      let indexed;
+      if ((file.size || 0) > STREAM_CHUNK_BYTES && typeof file.slice === "function") {
+        const uploadId = await streamFileChunks(file, (pct) => {
+          setBookIndexing(true, `Streaming "${file.name}" (${pct}%)…`);
+        });
+        setBookIndexing(true, `Indexing "${file.name}" into compressed chapters…`);
+        indexed = await invoke("finish_book_upload", { upload_id: uploadId });
+      } else {
+        setBookIndexing(true, `Indexing "${file.name}" into compressed chapters…`);
+        const buf = await file.arrayBuffer();
+        const bytes_b64 = arrayBufferToBase64(buf);
+        indexed = await invoke("import_book_b64", {
+          filename: file.name,
+          bytes_b64,
+        });
+      }
       inspectedBookIndex = indexed;
       if (els.chapterSearchInput) els.chapterSearchInput.value = "";
       await refreshBooksCatalog();
@@ -2172,23 +2208,28 @@ export function initApp(doc = document, win = window, options = {}) {
     try {
       showError("");
       showArxivBanner(null);
-      const buf = await file.arrayBuffer();
-      const bytes_b64 = arrayBufferToBase64(buf);
       let docResult;
-      try {
-        docResult = await invoke("ingest_file_b64", {
-          filename: file.name,
-          bytes_b64,
-        });
-      } catch (err) {
-        if (String(err).includes("unknown command")) {
-          const bytes = Array.from(new Uint8Array(buf));
-          docResult = await invoke("ingest_file", {
+      if ((file.size || 0) > STREAM_CHUNK_BYTES && typeof file.slice === "function") {
+        const uploadId = await streamFileChunks(file);
+        docResult = await invoke("finish_file_upload", { upload_id: uploadId });
+      } else {
+        const buf = await file.arrayBuffer();
+        const bytes_b64 = arrayBufferToBase64(buf);
+        try {
+          docResult = await invoke("ingest_file_b64", {
             filename: file.name,
-            bytes,
+            bytes_b64,
           });
-        } else {
-          throw err;
+        } catch (err) {
+          if (String(err).includes("unknown command")) {
+            const bytes = Array.from(new Uint8Array(buf));
+            docResult = await invoke("ingest_file", {
+              filename: file.name,
+              bytes,
+            });
+          } else {
+            throw err;
+          }
         }
       }
       els.userInput.value = docResult.text;

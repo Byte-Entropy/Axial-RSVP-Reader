@@ -1,12 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ingest::{extract_pdf_pages, parse_epub_chapters, parse_file};
+use crate::ingest::{extract_pdf_pages_allow_scanned, parse_epub_chapters, parse_file};
 use crate::pacer::{clamp_wpm, DEFAULT_WPM};
 
 const CHAPTER_CACHE_CAPACITY: usize = 8;
@@ -27,6 +31,8 @@ pub struct ChapterMeta {
     pub page_end: Option<usize>,
     #[serde(default)]
     pub preview: String,
+    #[serde(default)]
+    pub needs_ocr: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +54,8 @@ pub struct BookSummary {
     pub wpm: u32,
     pub added_at: u64,
     pub last_opened_at: u64,
+    #[serde(default)]
+    pub scanned_pages_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +87,14 @@ pub struct ActiveBookContext {
     pub chapters: Vec<ChapterMeta>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookSearchHit {
+    pub chapter_index: usize,
+    pub chapter_title: String,
+    pub word_index: usize,
+    pub snippet: String,
+}
+
 /// Intermediate parsed book produced off the UI/mutex thread before committing to disk cache.
 #[derive(Debug, Clone)]
 pub struct IndexedBookPayload {
@@ -89,6 +105,9 @@ pub struct IndexedBookPayload {
     pub total_pages: Option<usize>,
     pub file_size_bytes: usize,
     pub chapters: Vec<IndexedChapterData>,
+    pub scanned_pages_count: usize,
+    /// Retained only when a PDF has scanned/image pages so lazy OCR can hydrate chapters later.
+    pub source_pdf_bytes: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +118,7 @@ pub struct IndexedChapterData {
     pub page_start: Option<usize>,
     pub page_end: Option<usize>,
     pub preview: String,
+    pub needs_ocr: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -224,6 +244,7 @@ fn split_large_chapter(
             text: text.to_string(),
             page_start,
             page_end,
+            needs_ocr: false,
         }];
     }
 
@@ -262,6 +283,7 @@ fn split_large_chapter(
             text: text.to_string(),
             page_start,
             page_end,
+            needs_ocr: false,
         }];
     }
 
@@ -277,7 +299,10 @@ fn split_large_chapter(
             (Some(s), Some(e)) if e >= s => {
                 let span = e - s + 1;
                 let sub_s = s + (idx * span) / total_parts;
-                let sub_e = (s + ((idx + 1) * span) / total_parts).saturating_sub(1).max(sub_s).min(e);
+                let sub_e = (s + ((idx + 1) * span) / total_parts)
+                    .saturating_sub(1)
+                    .max(sub_s)
+                    .min(e);
                 (Some(sub_s), Some(sub_e))
             }
             other => other,
@@ -289,6 +314,7 @@ fn split_large_chapter(
             text: chunk,
             page_start: ps,
             page_end: pe,
+            needs_ocr: false,
         });
     }
     out
@@ -355,10 +381,87 @@ fn denoise_pdf_book_pages(raw_pages: &[String]) -> Vec<String> {
     cleaned_pages
 }
 
-fn segment_pdf_pages_into_chapters(pages: &[String]) -> Vec<IndexedChapterData> {
+fn segment_pdf_pages_into_chapters(
+    pages: &[String],
+    outlines: &[(String, usize)],
+    scanned_pages: &[usize],
+) -> Vec<IndexedChapterData> {
     let cleaned_pages = denoise_pdf_book_pages(pages);
+    let scanned_set: HashSet<usize> = scanned_pages.iter().copied().collect();
+    let total_pages = cleaned_pages.len();
 
-    // First try grouping by detected chapter headings across pages
+    // Helper: mark chapters that contain scanned/empty pages so lazy OCR can hydrate them
+    let mark_ocr_flags = |mut chapters: Vec<IndexedChapterData>| -> Vec<IndexedChapterData> {
+        for ch in &mut chapters {
+            if let (Some(ps), Some(pe)) = (ch.page_start, ch.page_end) {
+                let has_scanned = (ps..=pe).any(|p| scanned_set.contains(&p));
+                if has_scanned && (ch.word_count == 0 || (ps..=pe).filter(|p| scanned_set.contains(p)).count() * 2 >= (pe - ps + 1)) {
+                    ch.needs_ocr = true;
+                }
+            }
+        }
+        chapters
+    };
+
+    // 1. Prefer real embedded PDF /Outlines bookmark boundaries when present
+    if outlines.len() >= 2 && total_pages > 0 {
+        let mut sorted: Vec<(String, usize)> = outlines
+            .iter()
+            .filter(|(_, p)| *p >= 1 && *p <= total_pages)
+            .cloned()
+            .collect();
+        sorted.sort_by_key(|(_, p)| *p);
+        sorted.dedup_by_key(|(_, p)| *p);
+
+        if sorted.len() >= 2 {
+            let mut chapters = Vec::new();
+            // Include front-matter pages before the first outline bookmark if they have content
+            if sorted[0].1 > 1 {
+                let ps = 1;
+                let pe = sorted[0].1 - 1;
+                let joined = cleaned_pages[ps - 1..pe]
+                    .iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                if !joined.trim().is_empty() {
+                    chapters.extend(split_large_chapter("Front Matter", &joined, Some(ps), Some(pe)));
+                }
+            }
+            for (idx, (title, start_p)) in sorted.iter().enumerate() {
+                let end_p = if idx + 1 < sorted.len() {
+                    (sorted[idx + 1].1 - 1).max(*start_p)
+                } else {
+                    total_pages
+                };
+                let joined = cleaned_pages[*start_p - 1..end_p]
+                    .iter()
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                if joined.trim().is_empty() {
+                    chapters.push(IndexedChapterData {
+                        title: title.clone(),
+                        text: format!("# {title}\n\n[Scanned pages {start_p}–{end_p} — run OCR to extract text]"),
+                        word_count: 0,
+                        page_start: Some(*start_p),
+                        page_end: Some(end_p),
+                        preview: format!("Scanned pages {start_p}–{end_p} (tap Run OCR to extract)"),
+                        needs_ocr: true,
+                    });
+                } else {
+                    chapters.extend(split_large_chapter(title, &joined, Some(*start_p), Some(end_p)));
+                }
+            }
+            if !chapters.is_empty() {
+                return mark_ocr_flags(chapters);
+            }
+        }
+    }
+
+    // 2. Try grouping by detected chapter headings across pages
     let mut detected: Vec<(String, String, usize, usize)> = Vec::new();
     let mut cur_title = String::from("Opening");
     let mut cur_buf = String::new();
@@ -418,11 +521,11 @@ fn segment_pdf_pages_into_chapters(pages: &[String]) -> Vec<IndexedChapterData> 
             chapters.extend(split_large_chapter(&title, &text, Some(ps), Some(pe)));
         }
         if !chapters.is_empty() {
-            return chapters;
+            return mark_ocr_flags(chapters);
         }
     }
 
-    // Fallback: group pages into crisp navigable page sections (e.g. Pages 1–18, 19–36)
+    // 3. Fallback: group pages into crisp navigable page sections (e.g. Pages 1–18, 19–36)
     let mut sections: Vec<IndexedChapterData> = Vec::new();
     let mut buf = String::new();
     let mut sec_words = 0usize;
@@ -472,7 +575,31 @@ fn segment_pdf_pages_into_chapters(pages: &[String]) -> Vec<IndexedChapterData> 
         sections.extend(split_large_chapter(&title, &buf, Some(sec_start), Some(sec_end)));
     }
 
-    sections
+    // 4. Scanned-only PDF fallback: build page-range OCR chapters so lazy OCR can hydrate them
+    if sections.is_empty() && total_pages > 0 {
+        let mut p = 1usize;
+        while p <= total_pages {
+            let end_p = (p + PDF_FALLBACK_PAGES_PER_SECTION - 1).min(total_pages);
+            let title = if p == end_p {
+                format!("Page {p} (Scanned)")
+            } else {
+                format!("Pages {p}–{end_p} (Scanned)")
+            };
+            sections.push(IndexedChapterData {
+                title,
+                text: format!("[Scanned pages {p}–{end_p} — tap Run OCR to extract text]"),
+                word_count: 0,
+                page_start: Some(p),
+                page_end: Some(end_p),
+                preview: format!("Scanned pages {p}–{end_p} — ready for lazy OCR"),
+                needs_ocr: true,
+            });
+            p = end_p + 1;
+        }
+        return sections;
+    }
+
+    mark_ocr_flags(sections)
 }
 
 fn segment_plain_text_into_chapters(text: &str) -> Vec<IndexedChapterData> {
@@ -550,21 +677,32 @@ pub fn index_book_from_file(filename: &str, bytes: &[u8]) -> Result<IndexedBookP
             }
             Ok(IndexedBookPayload {
                 id,
-                title: epub.title.filter(|t| !t.trim().is_empty()).unwrap_or(fallback_title),
+                title: epub
+                    .title
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or(fallback_title),
                 author: epub.author,
                 format: "epub".to_string(),
                 total_pages: None,
                 file_size_bytes: bytes.len(),
                 chapters,
+                scanned_pages_count: 0,
+                source_pdf_bytes: None,
             })
         }
         "pdf" => {
-            let extracted = extract_pdf_pages(bytes)?;
+            let extracted = extract_pdf_pages_allow_scanned(bytes)?;
             let total_pages = extracted.pages.len();
-            let chapters = segment_pdf_pages_into_chapters(&extracted.pages);
+            let scanned_pages_count = extracted.scanned_pages.len();
+            let chapters = segment_pdf_pages_into_chapters(
+                &extracted.pages,
+                &extracted.outlines,
+                &extracted.scanned_pages,
+            );
             if chapters.is_empty() {
-                return Err("PDF contains no extractable text (it may be scanned images)".to_string());
+                return Err("PDF contains no readable pages".to_string());
             }
+            let retain_pdf = chapters.iter().any(|c| c.needs_ocr);
             Ok(IndexedBookPayload {
                 id,
                 title: extracted
@@ -576,6 +714,8 @@ pub fn index_book_from_file(filename: &str, bytes: &[u8]) -> Result<IndexedBookP
                 total_pages: Some(total_pages),
                 file_size_bytes: bytes.len(),
                 chapters,
+                scanned_pages_count,
+                source_pdf_bytes: if retain_pdf { Some(bytes.to_vec()) } else { None },
             })
         }
         _ => {
@@ -598,12 +738,38 @@ pub fn index_book_from_file(filename: &str, bytes: &[u8]) -> Result<IndexedBookP
                 total_pages: None,
                 file_size_bytes: bytes.len(),
                 chapters,
+                scanned_pages_count: 0,
+                source_pdf_bytes: None,
             })
         }
     }
 }
 
-/// Persistent chapter-indexed book cache with an in-memory LRU cache for instant chapter turns.
+fn write_chapter_compressed(path: &PathBuf, text: &str) -> Result<(), String> {
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(text.as_bytes())
+        .map_err(|e| format!("Failed compressing chapter: {e}"))?;
+    let compressed = enc
+        .finish()
+        .map_err(|e| format!("Failed finishing chapter compression: {e}"))?;
+    fs::write(path, compressed).map_err(|e| format!("Failed writing compressed chapter: {e}"))
+}
+
+fn read_chapter_compressed(zlib_path: &PathBuf, legacy_txt_path: &PathBuf) -> Result<String, String> {
+    if zlib_path.exists() {
+        let raw = fs::read(zlib_path)
+            .map_err(|e| format!("Failed reading compressed chapter: {e}"))?;
+        let mut dec = ZlibDecoder::new(raw.as_slice());
+        let mut text = String::new();
+        dec.read_to_string(&mut text)
+            .map_err(|e| format!("Failed decompressing chapter: {e}"))?;
+        return Ok(text);
+    }
+    fs::read_to_string(legacy_txt_path)
+        .map_err(|_| "Cached chapter missing from disk".to_string())
+}
+
+/// Persistent deflate-compressed chapter-indexed book cache with an in-memory LRU cache.
 #[derive(Debug)]
 pub struct BookStore {
     books_dir: PathBuf,
@@ -630,11 +796,20 @@ impl BookStore {
         self.book_dir(book_id).join("index.json")
     }
 
+    pub fn source_pdf_path(&self, book_id: &str) -> PathBuf {
+        self.book_dir(book_id).join("source.pdf")
+    }
+
     fn chapters_dir(&self, book_id: &str) -> PathBuf {
         self.book_dir(book_id).join("chapters")
     }
 
-    fn chapter_path(&self, book_id: &str, chapter_idx: usize) -> PathBuf {
+    fn chapter_zlib_path(&self, book_id: &str, chapter_idx: usize) -> PathBuf {
+        self.chapters_dir(book_id)
+            .join(format!("{chapter_idx:04}.zlib"))
+    }
+
+    fn chapter_legacy_txt_path(&self, book_id: &str, chapter_idx: usize) -> PathBuf {
         self.chapters_dir(book_id)
             .join(format!("{chapter_idx:04}.txt"))
     }
@@ -678,7 +853,11 @@ impl BookStore {
 
     pub fn list_catalog(&self) -> LibraryCatalog {
         let mut books = self.load_catalog_file().books;
-        books.sort_by(|a, b| b.last_opened_at.cmp(&a.last_opened_at).then_with(|| b.added_at.cmp(&a.added_at)));
+        books.sort_by(|a, b| {
+            b.last_opened_at
+                .cmp(&a.last_opened_at)
+                .then_with(|| b.added_at.cmp(&a.added_at))
+        });
         let total_books = books.len();
         let total_words_indexed = books.iter().map(|b| b.total_words).sum();
         LibraryCatalog {
@@ -697,8 +876,8 @@ impl BookStore {
             .map_err(|e| format!("Corrupted book index '{book_id}': {e}"))
     }
 
-    /// Commits a pre-indexed book payload to the disk cache (or refreshes existing metadata
-    /// while preserving reading progress if the same file was already imported).
+    /// Commits a pre-indexed book payload to the compressed disk cache (or refreshes existing
+    /// metadata while preserving reading progress if the same file was already imported).
     pub fn store_indexed_book(
         &mut self,
         payload: IndexedBookPayload,
@@ -719,14 +898,17 @@ impl BookStore {
         fs::create_dir_all(&ch_dir)
             .map_err(|e| format!("Failed to create chapter cache directory: {e}"))?;
 
+        if let Some(ref pdf_bytes) = payload.source_pdf_bytes {
+            let _ = fs::write(self.source_pdf_path(&book_id), pdf_bytes);
+        }
+
         let total_words: usize = payload.chapters.iter().map(|c| c.word_count).sum();
         let mut chapter_metas = Vec::with_capacity(payload.chapters.len());
         let mut running_words = 0usize;
 
         for (idx, ch) in payload.chapters.into_iter().enumerate() {
-            let ch_path = self.chapter_path(&book_id, idx);
-            fs::write(&ch_path, &ch.text)
-                .map_err(|e| format!("Failed to cache chapter {idx}: {e}"))?;
+            let ch_path = self.chapter_zlib_path(&book_id, idx);
+            write_chapter_compressed(&ch_path, &ch.text)?;
 
             // Warm first chapter in RAM for instant start
             if idx == 0 {
@@ -743,6 +925,7 @@ impl BookStore {
                 page_start: ch.page_start,
                 page_end: ch.page_end,
                 preview: ch.preview,
+                needs_ocr: ch.needs_ocr,
             });
             running_words += ch.word_count;
         }
@@ -764,6 +947,7 @@ impl BookStore {
             wpm: clamp_wpm(if default_wpm == 0 { DEFAULT_WPM } else { default_wpm }),
             added_at: ts,
             last_opened_at: ts,
+            scanned_pages_count: payload.scanned_pages_count,
         };
 
         let index = BookIndex {
@@ -773,6 +957,53 @@ impl BookStore {
 
         self.write_index_atomic(&index)?;
         self.upsert_catalog_summary(summary)?;
+        Ok(index)
+    }
+
+    /// Replaces a cached chapter's text (e.g., after lazy OCR hydrates scanned pages),
+    /// recalculates chapter/book word offsets, clears `needs_ocr`, and updates RAM + disk caches.
+    pub fn overwrite_chapter_text(
+        &mut self,
+        book_id: &str,
+        chapter_idx: usize,
+        new_text: String,
+    ) -> Result<BookIndex, String> {
+        let mut index = self.get_book_index(book_id)?;
+        if chapter_idx >= index.chapters.len() {
+            return Err(format!("Chapter {chapter_idx} out of range"));
+        }
+
+        let ch_path = self.chapter_zlib_path(book_id, chapter_idx);
+        write_chapter_compressed(&ch_path, &new_text)?;
+        self.insert_ram_cache(book_id, chapter_idx, new_text.clone());
+
+        let wc = new_text.split_whitespace().count();
+        let ch = &mut index.chapters[chapter_idx];
+        ch.word_count = wc;
+        ch.preview = make_chapter_preview(&new_text);
+        ch.needs_ocr = false;
+        if ch.title.ends_with(" (Scanned)") {
+            ch.title = ch.title.trim_end_matches(" (Scanned)").to_string();
+        }
+
+        // Recalculate running word totals & percentages across chapters
+        let total_words: usize = index.chapters.iter().map(|c| c.word_count).sum();
+        let mut running = 0usize;
+        for c in &mut index.chapters {
+            c.start_word_global = running;
+            c.percent = ((running * 100) / total_words.max(1)).min(100) as u8;
+            running += c.word_count;
+        }
+        index.summary.total_words = total_words;
+        let remaining_ocr_chapters = index.chapters.iter().filter(|c| c.needs_ocr).count();
+        if remaining_ocr_chapters == 0 {
+            index.summary.scanned_pages_count = 0;
+            // Remove raw source PDF once all scanned chapters have been OCR-cached
+            let _ = fs::remove_file(self.source_pdf_path(book_id));
+        }
+
+        self.write_index_atomic(&index)?;
+        self.upsert_catalog_summary(index.summary.clone())?;
         Ok(index)
     }
 
@@ -794,8 +1025,8 @@ impl BookStore {
         self.ram_cache.push_front((key, text));
     }
 
-    /// Loads a single chapter from RAM LRU cache or disk, and prefetches `chapter_idx + 1`
-    /// into RAM so chapter transitions feel instantaneous.
+    /// Loads a single chapter from RAM LRU cache or compressed disk cache, and prefetches
+    /// `chapter_idx + 1` into RAM so chapter transitions feel instantaneous.
     pub fn load_chapter_text(
         &mut self,
         book_id: &str,
@@ -809,31 +1040,82 @@ impl BookStore {
             self.ram_cache.push_front(entry);
             text
         } else {
-            let path = self.chapter_path(book_id, chapter_idx);
-            let loaded = fs::read_to_string(&path)
-                .map_err(|_| format!("Cached chapter {chapter_idx} missing for book '{book_id}'"))?;
+            let loaded = read_chapter_compressed(
+                &self.chapter_zlib_path(book_id, chapter_idx),
+                &self.chapter_legacy_txt_path(book_id, chapter_idx),
+            )?;
             self.insert_ram_cache(book_id, chapter_idx, loaded.clone());
             loaded
         };
 
-        // Speculatively warm the next chapter in RAM if small enough (<= 256 KB)
+        // Speculatively warm the next chapter in RAM if small enough
         let next_idx = chapter_idx + 1;
         if next_idx < total_chapters {
             let next_key = (book_id.to_string(), next_idx);
             let already_warm = self.ram_cache.iter().any(|(k, _)| *k == next_key);
             if !already_warm {
-                let next_path = self.chapter_path(book_id, next_idx);
-                if let Ok(meta) = fs::metadata(&next_path) {
-                    if meta.len() <= 262_144 {
-                        if let Ok(next_text) = fs::read_to_string(&next_path) {
-                            self.insert_ram_cache(book_id, next_idx, next_text);
-                        }
+                let next_zlib = self.chapter_zlib_path(book_id, next_idx);
+                let next_txt = self.chapter_legacy_txt_path(book_id, next_idx);
+                if let Ok(next_text) = read_chapter_compressed(&next_zlib, &next_txt) {
+                    if next_text.len() <= 262_144 {
+                        self.insert_ram_cache(book_id, next_idx, next_text);
                     }
                 }
             }
         }
 
         Ok(text)
+    }
+
+    /// Fast full-book search across all cached chapters (case-insensitive substring match).
+    pub fn search_book(
+        &self,
+        book_id: &str,
+        query: &str,
+        max_hits: usize,
+    ) -> Result<Vec<BookSearchHit>, String> {
+        let needle = query.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let index = self.get_book_index(book_id)?;
+        let limit = max_hits.clamp(1, 100);
+        let mut hits = Vec::new();
+
+        for ch in &index.chapters {
+            if hits.len() >= limit {
+                break;
+            }
+            let text = match read_chapter_compressed(
+                &self.chapter_zlib_path(book_id, ch.index),
+                &self.chapter_legacy_txt_path(book_id, ch.index),
+            ) {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let mut i = 0usize;
+            while i < words.len() && hits.len() < limit {
+                // Check single word match or multi-word phrase match starting at i
+                let window_end = (i + 8).min(words.len());
+                let window_lc = words[i..window_end].join(" ").to_ascii_lowercase();
+                if window_lc.starts_with(&needle) || words[i].to_ascii_lowercase().contains(&needle) {
+                    let snip_start = i.saturating_sub(5);
+                    let snip_end = (i + 12).min(words.len());
+                    let snippet = words[snip_start..snip_end].join(" ");
+                    hits.push(BookSearchHit {
+                        chapter_index: ch.index,
+                        chapter_title: ch.title.clone(),
+                        word_index: i,
+                        snippet,
+                    });
+                    i += 8; // skip nearby duplicate match inside same snippet
+                    continue;
+                }
+                i += 1;
+            }
+        }
+        Ok(hits)
     }
 
     pub fn update_progress(
@@ -875,5 +1157,61 @@ impl BookStore {
         cat.books.retain(|b| b.id != book_id);
         self.write_catalog_atomic(&cat)?;
         Ok(self.list_catalog())
+    }
+}
+
+/// Manages chunked file uploads staged directly on disk so huge 100MB+ PDFs never exhaust WebView RAM.
+#[derive(Debug)]
+pub struct UploadStaging {
+    staging_dir: PathBuf,
+    counter: u64,
+    active: HashMap<String, (String, PathBuf, usize)>,
+}
+
+impl UploadStaging {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            staging_dir: data_dir.join("tmp_uploads"),
+            counter: 0,
+            active: HashMap::new(),
+        }
+    }
+
+    pub fn begin(&mut self, filename: &str) -> Result<String, String> {
+        fs::create_dir_all(&self.staging_dir)
+            .map_err(|e| format!("Failed to create upload staging dir: {e}"))?;
+        self.counter += 1;
+        let id = format!("up_{}_{}", now_secs(), self.counter);
+        let path = self.staging_dir.join(format!("{id}.bin"));
+        fs::write(&path, &[]).map_err(|e| format!("Failed to create staging file: {e}"))?;
+        self.active.insert(id.clone(), (filename.to_string(), path, 0));
+        Ok(id)
+    }
+
+    pub fn append(&mut self, upload_id: &str, bytes: &[u8]) -> Result<usize, String> {
+        let Some((_, path, total)) = self.active.get_mut(upload_id) else {
+            return Err(format!("Unknown upload session '{upload_id}'"));
+        };
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(&*path)
+            .map_err(|e| format!("Failed to open staging file: {e}"))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("Failed writing upload chunk: {e}"))?;
+        *total += bytes.len();
+        Ok(*total)
+    }
+
+    pub fn take_staged(&mut self, upload_id: &str) -> Result<(String, PathBuf), String> {
+        let Some((filename, path, _)) = self.active.remove(upload_id) else {
+            return Err(format!("Unknown upload session '{upload_id}'"));
+        };
+        Ok((filename, path))
+    }
+
+    pub fn cancel(&mut self, upload_id: &str) {
+        if let Some((_, path, _)) = self.active.remove(upload_id) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
