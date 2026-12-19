@@ -44,7 +44,18 @@ export function initApp(doc = document, win = window, options = {}) {
     bookDetailContinueBtn: doc.getElementById("book-detail-continue-btn"),
     chapterSearchInput: doc.getElementById("chapter-search-input"),
     bookDetailDeleteBtn: doc.getElementById("book-detail-delete-btn"),
+    bookFullsearchInput: doc.getElementById("book-fullsearch-input"),
+    bookFullsearchBtn: doc.getElementById("book-fullsearch-btn"),
+    bookFullsearchClearBtn: doc.getElementById("book-fullsearch-clear-btn"),
+    bookSearchResults: doc.getElementById("book-search-results"),
+    bookTabChapters: doc.getElementById("book-tab-chapters"),
+    bookTabBookmarks: doc.getElementById("book-tab-bookmarks"),
+    bookBookmarksCount: doc.getElementById("book-bookmarks-count"),
     bookChaptersList: doc.getElementById("book-chapters-list"),
+    bookBookmarksPanel: doc.getElementById("book-bookmarks-panel"),
+    bookBookmarksList: doc.getElementById("book-bookmarks-list"),
+    bookBookmarksEmpty: doc.getElementById("book-bookmarks-empty"),
+    bookBookmarksExportBtn: doc.getElementById("book-bookmarks-export-btn"),
     booksShelfCount: doc.getElementById("books-shelf-count"),
     booksList: doc.getElementById("books-list"),
     booksEmpty: doc.getElementById("books-empty"),
@@ -178,8 +189,14 @@ export function initApp(doc = document, win = window, options = {}) {
   let activeHomeView = "settings";
   let booksCatalog = { books: [], total_books: 0, total_words_indexed: 0, cached_chapters_in_ram: 0 };
   let inspectedBookIndex = null;
+  let inspectedBookTab = "chapters";
+  let inspectedBookBookmarks = [];
   let activeBookContext = null;
   let isIndexingBook = false;
+  let prefetchedFrames = [];
+  let lastDisplayedWordIndex = 0;
+  let batchPrefetchSupported = true;
+  const PREFETCH_BATCH_SIZE = 16;
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
@@ -1021,6 +1038,184 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   }
 
+  function setBookDetailTab(tab) {
+    inspectedBookTab = tab === "bookmarks" ? "bookmarks" : "chapters";
+    const showBookmarks = inspectedBookTab === "bookmarks";
+    els.bookTabChapters?.classList.toggle("is-active", !showBookmarks);
+    els.bookTabChapters?.setAttribute("aria-selected", String(!showBookmarks));
+    els.bookTabBookmarks?.classList.toggle("is-active", showBookmarks);
+    els.bookTabBookmarks?.setAttribute("aria-selected", String(showBookmarks));
+    els.bookChaptersList?.classList.toggle("hidden", showBookmarks);
+    els.bookBookmarksPanel?.classList.toggle("hidden", !showBookmarks);
+    if (showBookmarks && inspectedBookIndex?.summary?.id) {
+      void refreshInspectedBookBookmarks(inspectedBookIndex.summary.id);
+    }
+  }
+
+  function renderBookBookmarks(entries) {
+    inspectedBookBookmarks = Array.isArray(entries) ? entries : [];
+    if (els.bookBookmarksCount) {
+      els.bookBookmarksCount.textContent = String(inspectedBookBookmarks.length);
+    }
+    if (!els.bookBookmarksList || !els.bookBookmarksEmpty) return;
+    els.bookBookmarksList.innerHTML = "";
+    const hasItems = inspectedBookBookmarks.length > 0;
+    els.bookBookmarksEmpty.classList.toggle("hidden", hasItems);
+    if (els.bookBookmarksExportBtn) {
+      els.bookBookmarksExportBtn.disabled = !hasItems;
+    }
+    const bookId = inspectedBookIndex?.summary?.id;
+    for (const bm of inspectedBookBookmarks) {
+      const li = doc.createElement("li");
+      li.className = "book-bookmark-row";
+
+      const jumpBtn = doc.createElement("button");
+      jumpBtn.type = "button";
+      jumpBtn.className = "book-bookmark-jump";
+
+      const meta = doc.createElement("span");
+      meta.className = "book-bookmark-meta";
+      meta.textContent = `CH ${bm.chapter_index + 1} · ${bm.chapter_title} · word ${bm.word_index + 1}`;
+      jumpBtn.appendChild(meta);
+
+      const quote = doc.createElement("span");
+      quote.className = "book-bookmark-quote";
+      quote.textContent = `“${bm.sentence}”`;
+      jumpBtn.appendChild(quote);
+
+      jumpBtn.addEventListener("click", () => {
+        if (bookId) {
+          void openBookChapter(bookId, bm.chapter_index, bm.word_index);
+        }
+      });
+
+      const delBtn = doc.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-sm";
+      delBtn.textContent = "×";
+      delBtn.title = "Delete bookmark";
+      delBtn.setAttribute("aria-label", "Delete book bookmark");
+      delBtn.addEventListener("click", async () => {
+        if (!bookId) return;
+        try {
+          const updated = await invoke("delete_book_bookmark", { book_id: bookId, id: bm.id });
+          renderBookBookmarks(updated);
+        } catch (err) {
+          showBooksError(String(err));
+        }
+      });
+
+      li.appendChild(jumpBtn);
+      li.appendChild(delBtn);
+      els.bookBookmarksList.appendChild(li);
+    }
+  }
+
+  async function refreshInspectedBookBookmarks(bookId) {
+    if (!bookId) {
+      renderBookBookmarks([]);
+      return;
+    }
+    try {
+      const list = await invoke("get_book_bookmarks", { book_id: bookId });
+      renderBookBookmarks(list);
+    } catch {
+      renderBookBookmarks([]);
+    }
+  }
+
+  async function exportBookBookmarksMarkdown() {
+    if (!inspectedBookBookmarks.length || !inspectedBookIndex?.summary) return;
+    const title = inspectedBookIndex.summary.title || "Book";
+    const lines = [`# ${title} — Bookmarks`, ""];
+    let lastChapter = -1;
+    for (const bm of inspectedBookBookmarks) {
+      if (bm.chapter_index !== lastChapter) {
+        lastChapter = bm.chapter_index;
+        lines.push(`## Chapter ${bm.chapter_index + 1}: ${bm.chapter_title}`);
+      }
+      lines.push(`- > "${bm.sentence}" *(word ${bm.word_index + 1})*`);
+    }
+    const md = lines.join("\n");
+    try {
+      await win.navigator?.clipboard?.writeText(md);
+      if (els.bookBookmarksExportBtn) {
+        els.bookBookmarksExportBtn.textContent = "Copied!";
+        win.setTimeout(() => {
+          if (els.bookBookmarksExportBtn) els.bookBookmarksExportBtn.textContent = "Copy Markdown";
+        }, 1200);
+      }
+    } catch {
+      showBooksError("Clipboard unavailable — unable to copy Markdown.");
+    }
+  }
+
+  function clearBookFullSearch() {
+    if (els.bookFullsearchInput) els.bookFullsearchInput.value = "";
+    if (els.bookSearchResults) {
+      els.bookSearchResults.innerHTML = "";
+      els.bookSearchResults.classList.add("hidden");
+    }
+    els.bookFullsearchClearBtn?.classList.add("hidden");
+  }
+
+  async function runBookFullSearch() {
+    const bookId = inspectedBookIndex?.summary?.id;
+    const query = (els.bookFullsearchInput?.value || "").trim();
+    if (!bookId || !query) {
+      clearBookFullSearch();
+      return;
+    }
+    if (!els.bookSearchResults) return;
+    try {
+      showBooksError("");
+      els.bookFullsearchClearBtn?.classList.remove("hidden");
+      const hits = await invoke("search_book", {
+        book_id: bookId,
+        query,
+        max_hits: 60,
+      });
+      els.bookSearchResults.innerHTML = "";
+      els.bookSearchResults.classList.remove("hidden");
+
+      const summaryEl = doc.createElement("div");
+      summaryEl.className = "book-search-summary";
+      summaryEl.textContent =
+        hits.length > 0
+          ? `${hits.length} match${hits.length === 1 ? "" : "es"} for “${query}”`
+          : `No matches for “${query}” across indexed chapters.`;
+      els.bookSearchResults.appendChild(summaryEl);
+
+      for (const hit of hits) {
+        const btn = doc.createElement("button");
+        btn.type = "button";
+        btn.className = "book-search-hit-btn";
+
+        const meta = doc.createElement("div");
+        meta.className = "book-search-hit-meta";
+        const chSpan = doc.createElement("span");
+        chSpan.textContent = `CH ${hit.chapter_index + 1} · ${hit.chapter_title}`;
+        const wordSpan = doc.createElement("span");
+        wordSpan.textContent = `word ${hit.word_index + 1}`;
+        meta.appendChild(chSpan);
+        meta.appendChild(wordSpan);
+
+        const snippet = doc.createElement("div");
+        snippet.className = "book-search-hit-snippet";
+        snippet.textContent = hit.snippet;
+
+        btn.appendChild(meta);
+        btn.appendChild(snippet);
+        btn.addEventListener("click", () => {
+          void openBookChapter(bookId, hit.chapter_index, hit.word_index);
+        });
+        els.bookSearchResults.appendChild(btn);
+      }
+    } catch (err) {
+      showBooksError(String(err));
+    }
+  }
+
   // Subscribe to Tauri progressive book-index-progress events when running in Tauri runtime
   try {
     const tauriListen = win.__TAURI__?.event?.listen;
@@ -1191,7 +1386,10 @@ export function initApp(doc = document, win = window, options = {}) {
       showBooksError("");
       inspectedBookIndex = await invoke("get_book_index", { book_id: bookId });
       if (els.chapterSearchInput) els.chapterSearchInput.value = "";
+      clearBookFullSearch();
+      setBookDetailTab("chapters");
       renderBookDetail();
+      void refreshInspectedBookBookmarks(bookId);
       try {
         els.bookDetailCard?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
       } catch {}
@@ -1249,8 +1447,11 @@ export function initApp(doc = document, win = window, options = {}) {
       }
       inspectedBookIndex = indexed;
       if (els.chapterSearchInput) els.chapterSearchInput.value = "";
+      clearBookFullSearch();
+      setBookDetailTab("chapters");
       await refreshBooksCatalog();
       renderBookDetail();
+      void refreshInspectedBookBookmarks(indexed.summary.id);
     } catch (err) {
       showBooksError(String(err));
     } finally {
@@ -1261,6 +1462,7 @@ export function initApp(doc = document, win = window, options = {}) {
   async function openBookChapter(bookId, chapterIndex = null, startWordIndex = null) {
     try {
       showBooksError("");
+      await flushPrefetchQueue(false);
       await persistPreferences();
       const token = timerGuard.nextToken();
       const args = { book_id: bookId };
@@ -1273,6 +1475,7 @@ export function initApp(doc = document, win = window, options = {}) {
       const started = await invoke("open_book_chapter", args);
       if (!timerGuard.isCurrent(token)) return;
       activeBookContext = started.book || null;
+      lastDisplayedWordIndex = started.snapshot.index ?? 0;
       showScreen("reader");
       applySnapshot(started.snapshot);
       syncBookReaderUi(started.snapshot.index);
@@ -1595,8 +1798,12 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handleBookmarkCurrent() {
     try {
+      await flushPrefetchQueue(true);
       const list = await invoke("bookmark_current");
       renderBookmarks(list);
+      if (activeBookContext?.book_id && inspectedBookIndex?.summary?.id === activeBookContext.book_id) {
+        void refreshInspectedBookBookmarks(activeBookContext.book_id);
+      }
       if (els.bookmarkBtn) {
         els.bookmarkBtn.textContent = "★ Saved";
         win.setTimeout(() => {
@@ -1905,9 +2112,49 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   }
 
+  async function flushPrefetchQueue(syncCursor = true) {
+    if (!prefetchedFrames.length) return;
+    const unconsumed = prefetchedFrames.length;
+    let unconsumedMs = 0;
+    for (const f of prefetchedFrames) {
+      unconsumedMs += Number(f.delay_ms) || 0;
+    }
+    prefetchedFrames = [];
+    if (syncCursor && batchPrefetchSupported) {
+      try {
+        await invoke("sync_prefetch_cursor", {
+          displayed_index: lastDisplayedWordIndex,
+          unconsumed,
+          unconsumed_ms: unconsumedMs,
+        });
+      } catch {
+        // Ignore on minimal mock transports without sync_prefetch_cursor
+      }
+    }
+  }
+
+  async function pullNextFrame() {
+    if (prefetchedFrames.length > 0) {
+      return prefetchedFrames.shift();
+    }
+    if (batchPrefetchSupported) {
+      try {
+        const batch = await invoke("next_words", { count: PREFETCH_BATCH_SIZE });
+        if (Array.isArray(batch)) {
+          if (batch.length === 0) return null;
+          prefetchedFrames = batch.slice(1);
+          return batch[0];
+        }
+      } catch {
+        batchPrefetchSupported = false;
+      }
+    }
+    return invoke("next_word");
+  }
+
   async function runPlaybackLoop(token) {
     if (!timerGuard.isCurrent(token)) return;
-    const frame = await invoke("next_word");
+    const frame = await pullNextFrame();
     if (!timerGuard.isCurrent(token)) return;
 
     if (!frame) {
@@ -1917,6 +2164,7 @@ export function initApp(doc = document, win = window, options = {}) {
       return;
     }
 
+    lastDisplayedWordIndex = frame.index;
     setReaderState(frame.state?.kind ?? "playing");
     setTheatreMode(currentStateKind === "playing");
     updateAmbientContext(frame.section_path, frame.current_sentence, currentStateKind === "paused");
@@ -1935,6 +2183,7 @@ export function initApp(doc = document, win = window, options = {}) {
       frame.kind === "section_checkpoint";
 
     if (isCard && currentStateKind === "paused") {
+      prefetchedFrames = [];
       timerGuard.cancel();
       els.pauseBtn.textContent = "Resume";
       showQuarantineCard(frame.card_title, frame.card_body, frame.kind);
@@ -1997,12 +2246,14 @@ export function initApp(doc = document, win = window, options = {}) {
     syncWpmUi(wpm);
 
     try {
+      await flushPrefetchQueue(false);
       await persistPreferences();
       const token = timerGuard.nextToken();
       const args = forceStartIndex === null ? { text, wpm } : { text, wpm, start_index: forceStartIndex };
       const snap = await invoke("start_session", args);
       if (!timerGuard.isCurrent(token)) return;
       activeBookContext = null;
+      lastDisplayedWordIndex = snap.index ?? 0;
       syncBookReaderUi(0);
       showScreen("reader");
       applySnapshot(snap);
@@ -2023,6 +2274,8 @@ export function initApp(doc = document, win = window, options = {}) {
       const viewport = els.readerScreen?.querySelector(".rsvp-viewport");
       const prevTop = viewport?.getBoundingClientRect?.().top ?? null;
       const token = timerGuard.nextToken();
+      await flushPrefetchQueue(true);
+      if (!timerGuard.isCurrent(token)) return;
       const snap = await invoke("pause_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
@@ -2037,6 +2290,7 @@ export function initApp(doc = document, win = window, options = {}) {
       }
     } else if (currentStateKind === "paused") {
       const token = timerGuard.nextToken();
+      prefetchedFrames = [];
       const snap = await invoke("resume_session");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
@@ -2053,6 +2307,7 @@ export function initApp(doc = document, win = window, options = {}) {
     const returnToBooks = activeBookContext !== null;
     timerGuard.cancel();
     setTheatreMode(false);
+    await flushPrefetchQueue(true);
     await invoke("stop_session");
     activeBookContext = null;
     syncBookReaderUi(0);
@@ -2073,6 +2328,7 @@ export function initApp(doc = document, win = window, options = {}) {
     } else {
       standardWpm = wpm;
     }
+    await flushPrefetchQueue(true);
     const snap = await invoke("set_wpm", { wpm });
     // Keep current UI state strictly in sync without altering playing/paused state
     syncWpmUi(snap.target_wpm, snap.effective_wpm);
@@ -2080,7 +2336,9 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   async function handleJumpToIndex(targetIndex) {
+    await flushPrefetchQueue(true);
     const snap = await invoke("jump_to_index", { index: targetIndex });
+    lastDisplayedWordIndex = snap.index ?? targetIndex;
     if (snap.state?.kind && snap.state.kind !== currentStateKind) {
       applySnapshot(snap);
       return;
@@ -2113,6 +2371,7 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   async function handleStep(delta, mode = "word") {
+    await flushPrefetchQueue(true);
     const cmd =
       mode === "sentence"
         ? "step_sentence"
@@ -2123,6 +2382,7 @@ export function initApp(doc = document, win = window, options = {}) {
             : "step_word";
     const args = mode === "seconds" ? { delta_secs: delta } : { delta };
     const snap = await invoke(cmd, args);
+    lastDisplayedWordIndex = snap.index ?? lastDisplayedWordIndex;
     if (snap.state?.kind && snap.state.kind !== currentStateKind) {
       applySnapshot(snap);
       return;
@@ -2648,8 +2908,26 @@ export function initApp(doc = document, win = window, options = {}) {
 
   els.bookSearchInput?.addEventListener("input", () => renderBooksShelf());
   els.chapterSearchInput?.addEventListener("input", () => renderBookDetail());
+  els.bookFullsearchBtn?.addEventListener("click", () => {
+    void runBookFullSearch();
+  });
+  els.bookFullsearchClearBtn?.addEventListener("click", () => clearBookFullSearch());
+  els.bookFullsearchInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void runBookFullSearch();
+    } else if (event.key === "Escape") {
+      clearBookFullSearch();
+    }
+  });
+  els.bookTabChapters?.addEventListener("click", () => setBookDetailTab("chapters"));
+  els.bookTabBookmarks?.addEventListener("click", () => setBookDetailTab("bookmarks"));
+  els.bookBookmarksExportBtn?.addEventListener("click", () => {
+    void exportBookBookmarksMarkdown();
+  });
   els.bookDetailCloseBtn?.addEventListener("click", () => {
     inspectedBookIndex = null;
+    clearBookFullSearch();
     renderBookDetail();
   });
   els.bookDetailContinueBtn?.addEventListener("click", () => {

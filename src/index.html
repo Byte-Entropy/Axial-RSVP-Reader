@@ -287,12 +287,60 @@
             id="chapter-search-input"
             type="text"
             class="source-input chapter-search-input"
-            placeholder="Jump to chapter or page..."
+            placeholder="Filter chapters or pages..."
             aria-label="Filter chapters"
           />
           <button id="book-detail-delete-btn" type="button" class="btn btn-danger btn-sm">Delete Cache</button>
         </div>
+
+        <div class="book-fullsearch-row">
+          <input
+            id="book-fullsearch-input"
+            type="text"
+            class="source-input"
+            placeholder="Search full book text across all chapters..."
+            aria-label="Search full book text"
+          />
+          <button id="book-fullsearch-btn" type="button" class="btn btn-tonal btn-sm">Find</button>
+          <button id="book-fullsearch-clear-btn" type="button" class="btn btn-ghost btn-sm hidden">Clear</button>
+        </div>
+        <div id="book-search-results" class="book-search-results hidden" aria-live="polite"></div>
+
+        <div class="book-detail-tabs" role="tablist" aria-label="Book inspector tabs">
+          <button
+            id="book-tab-chapters"
+            type="button"
+            class="book-detail-tab is-active"
+            role="tab"
+            aria-selected="true"
+            data-book-tab="chapters"
+          >
+            Chapters
+          </button>
+          <button
+            id="book-tab-bookmarks"
+            type="button"
+            class="book-detail-tab"
+            role="tab"
+            aria-selected="false"
+            data-book-tab="bookmarks"
+          >
+            Bookmarks <span id="book-bookmarks-count" class="tab-count">0</span>
+          </button>
+        </div>
+
         <ul id="book-chapters-list" class="chapter-list" aria-live="polite"></ul>
+
+        <div id="book-bookmarks-panel" class="book-bookmarks-panel hidden" aria-live="polite">
+          <div class="book-bookmarks-toolbar">
+            <span class="muted">Saved quotes across every chapter of this book</span>
+            <button id="book-bookmarks-export-btn" type="button" class="btn btn-ghost btn-sm">Copy Markdown</button>
+          </div>
+          <ul id="book-bookmarks-list" class="book-bookmarks-list"></ul>
+          <p id="book-bookmarks-empty" class="empty-state">
+            No bookmarks saved in this book yet. Tap <strong>☆ Bookmark</strong> (or press <strong>B</strong>) while reading any chapter.
+          </p>
+        </div>
       </section>
 
       <section id="books-shelf-card" class="surface-card books-shelf-card">

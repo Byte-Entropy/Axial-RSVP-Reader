@@ -70,6 +70,17 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
         }
         "tick_countdown" => Ok(serde_json::to_value(service.tick_countdown()).unwrap()),
         "next_word" => Ok(serde_json::to_value(service.next_word()).unwrap()),
+        "next_words" => {
+            let count = req.args["count"].as_u64().unwrap_or(16) as usize;
+            Ok(serde_json::to_value(service.next_words(count)).unwrap())
+        }
+        "sync_prefetch_cursor" => {
+            let displayed_index = req.args["displayed_index"].as_u64().unwrap_or(0) as usize;
+            let unconsumed = req.args["unconsumed"].as_u64().unwrap_or(0) as usize;
+            let unconsumed_ms = req.args["unconsumed_ms"].as_u64().unwrap_or(0);
+            service.sync_prefetch_cursor(displayed_index, unconsumed, unconsumed_ms);
+            Ok(serde_json::Value::Null)
+        }
         "pause_session" => Ok(serde_json::to_value(service.pause_session()).unwrap()),
         "resume_session" => Ok(serde_json::to_value(service.resume_session()).unwrap()),
         "stop_session" => Ok(serde_json::to_value(service.stop_session()).unwrap()),
@@ -228,6 +239,17 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
                 service.open_book_chapter(book_id, chapter_index, start_word_index, wpm_override)?;
             Ok(serde_json::to_value(started).unwrap())
         }
+        "search_book" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let query = req.args["query"]
+                .as_str()
+                .ok_or_else(|| "missing query".to_string())?;
+            let max_hits = req.args["max_hits"].as_u64().unwrap_or(60) as usize;
+            let hits = service.search_book(book_id, query, max_hits)?;
+            Ok(serde_json::to_value(hits).unwrap())
+        }
         "fetch_source" => {
             let input = req.args["input"]
                 .as_str()
@@ -245,6 +267,23 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
                 .as_str()
                 .ok_or_else(|| "missing id".to_string())?;
             let list = service.delete_bookmark(id)?;
+            Ok(serde_json::to_value(list).unwrap())
+        }
+        "get_book_bookmarks" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let list = service.get_book_bookmarks(book_id)?;
+            Ok(serde_json::to_value(list).unwrap())
+        }
+        "delete_book_bookmark" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let id = req.args["id"]
+                .as_str()
+                .ok_or_else(|| "missing id".to_string())?;
+            let list = service.delete_book_bookmark(book_id, id)?;
             Ok(serde_json::to_value(list).unwrap())
         }
         other => Err(format!("unknown command: {other}")),

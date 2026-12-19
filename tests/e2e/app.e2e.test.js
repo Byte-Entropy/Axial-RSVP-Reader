@@ -594,3 +594,65 @@ test("E2E: Books view switcher (arrow, Alt+Arrow, swipe), cached chapter reading
   }
 });
 
+test("E2E: full-book search jumps to chapter/word and book-wide bookmarks aggregate across chapters", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "axial-book-search-e2e-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    const bookText =
+      "Chapter 1\nArthur Dent woke up on Thursday morning.\n\nChapter 2\nFord Prefect carried a Sub-Etha Sens-O-Matic device.";
+    const indexed = await bridge.invoke("import_book_b64", {
+      filename: "guide_search.txt",
+      bytes_b64: Buffer.from(bookText, "utf-8").toString("base64"),
+    });
+    assert.equal(indexed.chapters.length, 2);
+
+    // Open Books view and inspect the book
+    doc.getElementById("tab-books-btn").click();
+    await waitFor(() => doc.querySelectorAll("#books-list .book-card").length === 1);
+    doc.querySelector("#books-list .book-chapters-btn").click();
+    await waitFor(() => !doc.getElementById("book-detail-card").classList.contains("hidden"));
+
+    // Run full-book search for a phrase in Chapter 2
+    doc.getElementById("countdown-select").value = "0";
+    doc.getElementById("book-fullsearch-input").value = "Sens-O-Matic";
+    doc.getElementById("book-fullsearch-btn").click();
+    await waitFor(() => doc.querySelectorAll("#book-search-results .book-search-hit-btn").length === 1);
+
+    // Clicking the search hit opens Chapter 2 directly in the reader
+    doc.querySelector("#book-search-results .book-search-hit-btn").click();
+    await waitFor(() => doc.getElementById("reader-screen").classList.contains("active"));
+    assert.equal(doc.getElementById("book-reader-chapter-badge").textContent, "CH 2 / 2");
+
+    // Bookmark the current sentence in Chapter 2, then return to Books
+    await waitFor(() => doc.getElementById("word-display").textContent.trim().length > 0);
+    doc.getElementById("pause-btn").click();
+    await waitFor(() => doc.getElementById("reader-screen").dataset.state === "paused");
+    doc.getElementById("bookmark-btn").click();
+    await waitFor(() => doc.getElementById("bookmarks-count").textContent.includes("1"));
+
+    doc.getElementById("stop-btn").click();
+    await waitFor(() => doc.getElementById("books-screen").classList.contains("active"));
+
+    // Open Bookmarks tab in Book Inspector -> shows Chapter 2 bookmark
+    doc.getElementById("book-tab-bookmarks").click();
+    await waitFor(() => doc.querySelectorAll("#book-bookmarks-list .book-bookmark-row").length === 1);
+    assert.equal(doc.getElementById("book-bookmarks-count").textContent, "1");
+    assert.ok(doc.getElementById("book-bookmarks-list").textContent.includes("CH 2"));
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

@@ -2560,6 +2560,196 @@ kbd {
   white-space: nowrap;
 }
 
+.book-fullsearch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.book-fullsearch-row .source-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.book-search-results {
+  margin-top: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.book-search-summary {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.book-search-hit-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.book-search-hit-btn:last-child {
+  border-bottom: none;
+}
+
+.book-search-hit-btn:hover {
+  background: var(--text-primary);
+  color: var(--bg-app);
+}
+
+.book-search-hit-btn:hover .book-search-hit-meta,
+.book-search-hit-btn:hover .book-search-hit-snippet {
+  color: var(--bg-app);
+}
+
+.book-search-hit-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.book-search-hit-snippet {
+  font-size: 0.84rem;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.book-detail-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+}
+
+.book-detail-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.book-detail-tab:hover {
+  color: var(--text-primary);
+}
+
+.book-detail-tab.is-active {
+  background: var(--text-primary);
+  color: var(--bg-app);
+}
+
+.book-detail-tab.is-active .tab-count {
+  background: var(--bg-app);
+  color: var(--text-primary);
+}
+
+.book-bookmarks-panel {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.book-bookmarks-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.book-bookmarks-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.book-bookmark-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.book-bookmark-jump {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.book-bookmark-jump:hover {
+  background: var(--text-primary);
+  color: var(--bg-app);
+  border-color: var(--text-primary);
+}
+
+.book-bookmark-jump:hover .book-bookmark-meta {
+  color: var(--bg-app);
+}
+
+.book-bookmark-meta {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.book-bookmark-quote {
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 /* Collapse history rows smoothly on Delete All */
 .history-item.is-collapsing {
   opacity: 0;

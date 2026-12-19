@@ -28,6 +28,18 @@ pub struct BookSessionStart {
     pub book: ActiveBookContext,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookBookmarkEntry {
+    pub id: String,
+    pub book_id: String,
+    pub chapter_index: usize,
+    pub chapter_title: String,
+    pub word_index: usize,
+    pub sentence: String,
+    pub section_path: Option<String>,
+    pub timestamp: u64,
+}
+
 #[derive(Debug, Clone)]
 struct ActiveBookState {
     book_id: String,
@@ -411,6 +423,24 @@ impl AppService {
         frame
     }
 
+    pub fn next_words(&mut self, count: usize) -> Vec<WordFrame> {
+        let frames = self.session.next_words(count);
+        if frames.is_empty() {
+            self.persist_active_progress();
+        }
+        frames
+    }
+
+    pub fn sync_prefetch_cursor(
+        &mut self,
+        displayed_index: usize,
+        unconsumed: usize,
+        unconsumed_ms: u64,
+    ) {
+        self.session
+            .rewind_unconsumed(displayed_index, unconsumed, unconsumed_ms);
+    }
+
     pub fn pause_session(&mut self) -> SessionSnapshot {
         let snap = self.session.pause();
         self.persist_active_progress();
@@ -505,5 +535,52 @@ impl AppService {
             return Ok(Vec::new());
         };
         self.storage.delete_bookmark(&doc_id, id)
+    }
+
+    pub fn get_book_bookmarks(&self, book_id: &str) -> Result<Vec<BookBookmarkEntry>, String> {
+        let index = self.books.get_book_index(book_id)?;
+        let prefix = format!("book:{book_id}:ch:");
+        let raw = self.storage.get_bookmarks_by_prefix(&prefix);
+        let mut entries: Vec<BookBookmarkEntry> = raw
+            .into_iter()
+            .filter_map(|bm| {
+                let ch_idx = bm
+                    .doc_id
+                    .strip_prefix(&prefix)?
+                    .parse::<usize>()
+                    .ok()?;
+                let chapter_title = index
+                    .chapters
+                    .get(ch_idx)
+                    .map(|c| c.title.clone())
+                    .unwrap_or_else(|| format!("Chapter {}", ch_idx + 1));
+                Some(BookBookmarkEntry {
+                    id: bm.id,
+                    book_id: book_id.to_string(),
+                    chapter_index: ch_idx,
+                    chapter_title,
+                    word_index: bm.index,
+                    sentence: bm.sentence,
+                    section_path: bm.section_path,
+                    timestamp: bm.timestamp,
+                })
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            a.chapter_index
+                .cmp(&b.chapter_index)
+                .then_with(|| a.word_index.cmp(&b.word_index))
+                .then_with(|| a.timestamp.cmp(&b.timestamp))
+        });
+        Ok(entries)
+    }
+
+    pub fn delete_book_bookmark(
+        &self,
+        book_id: &str,
+        id: &str,
+    ) -> Result<Vec<BookBookmarkEntry>, String> {
+        self.storage.delete_bookmark_any(id)?;
+        self.get_book_bookmarks(book_id)
     }
 }

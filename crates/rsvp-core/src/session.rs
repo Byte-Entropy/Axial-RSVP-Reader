@@ -484,6 +484,55 @@ impl ReaderSession {
         })
     }
 
+    /// Prefetch up to `count` frames in a single IPC round-trip (capped at 32).
+    /// Stops immediately if the session auto-pauses on a card/checkpoint or finishes.
+    pub fn next_words(&mut self, count: usize) -> Vec<WordFrame> {
+        let limit = count.clamp(1, 32);
+        let mut frames = Vec::with_capacity(limit);
+        for _ in 0..limit {
+            if self.state != ReaderState::Playing {
+                break;
+            }
+            match self.next_word() {
+                Some(frame) => {
+                    let stopped = frame.state != ReaderState::Playing;
+                    frames.push(frame);
+                    if stopped {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+        frames
+    }
+
+    /// Rewind unconsumed prefetched frames when the user pauses, seeks, bookmarks, or changes WPM mid-batch.
+    pub fn rewind_unconsumed(
+        &mut self,
+        displayed_index: usize,
+        unconsumed: usize,
+        unconsumed_ms: u64,
+    ) {
+        if self.tokens.is_empty() || unconsumed == 0 {
+            return;
+        }
+        let clamped_disp = displayed_index.min(self.tokens.len() - 1);
+        self.displayed_index = Some(clamped_disp);
+        self.index = (clamped_disp + 1).min(self.tokens.len());
+        self.words_read = self.words_read.saturating_sub(unconsumed);
+        self.elapsed_ms = self.elapsed_ms.saturating_sub(unconsumed_ms);
+        for _ in 0..unconsumed {
+            self.speed_samples.pop();
+        }
+        if let Some(last) = self.speed_samples.last() {
+            self.effective_wpm = last.wpm;
+        }
+        if self.state == ReaderState::Finished && self.index < self.tokens.len() {
+            self.state = ReaderState::Playing;
+        }
+    }
+
     pub fn pause(&mut self) -> SessionSnapshot {
         if matches!(self.state, ReaderState::Playing | ReaderState::Countdown { .. }) {
             self.state = ReaderState::Paused;

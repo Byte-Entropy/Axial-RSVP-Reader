@@ -363,5 +363,78 @@ fn hybrid_ocr_status_and_lazy_chapter_hydration_persist_to_compressed_cache() {
     assert_eq!(hits[0].chapter_index, 0);
 }
 
+#[test]
+fn batched_word_prefetch_and_cursor_rewind_preserve_exact_resume_position() {
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+    let mut cfg = svc.load_config().preferences;
+    cfg.countdown_seconds = 0;
+    svc.save_preferences(cfg).unwrap();
+
+    svc.start_session(
+        "one two three four five six seven eight nine ten eleven twelve",
+        300,
+        Some(0),
+    )
+    .unwrap();
+
+    let batch = svc.next_words(8);
+    assert_eq!(batch.len(), 8);
+    assert_eq!(batch[0].word, "one");
+    assert_eq!(batch[2].word, "three");
+
+    // Simulate user pausing right after rendering word index 2 ("three"), discarding 5 unconsumed frames
+    let unconsumed_ms: u64 = batch[3..].iter().map(|f| f.delay_ms).sum();
+    svc.sync_prefetch_cursor(2, 5, unconsumed_ms);
+    let paused = svc.pause_session();
+    assert_eq!(paused.current_word.as_deref(), Some("three"));
+    assert_eq!(paused.stats.words_read, 3);
+
+    // Resuming delivers word index 3 ("four") with zero skipped words
+    svc.resume_session();
+    let next_batch = svc.next_words(2);
+    assert_eq!(next_batch[0].word, "four");
+    assert_eq!(next_batch[1].word, "five");
+}
+
+#[test]
+fn unified_book_wide_bookmarks_aggregate_across_chapters_and_delete() {
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+    let mut cfg = svc.load_config().preferences;
+    cfg.countdown_seconds = 0;
+    svc.save_preferences(cfg).unwrap();
+
+    let book = svc
+        .import_book(
+            "galaxy_notes.txt",
+            b"Chapter 1\nSpace is big really big.\n\nChapter 2\nSo long and thanks for all the fish.",
+        )
+        .unwrap();
+
+    svc.open_book_chapter(&book.summary.id, Some(1), Some(0), None)
+        .unwrap();
+    let _ = svc.next_word();
+    svc.bookmark_current().unwrap();
+
+    svc.open_book_chapter(&book.summary.id, Some(0), Some(0), None)
+        .unwrap();
+    let _ = svc.next_word();
+    svc.bookmark_current().unwrap();
+
+    let all = svc.get_book_bookmarks(&book.summary.id).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].chapter_index, 0);
+    assert!(all[0].sentence.contains("Space"));
+    assert_eq!(all[1].chapter_index, 1);
+    assert!(all[1].sentence.contains("fish"));
+
+    let remaining = svc
+        .delete_book_bookmark(&book.summary.id, &all[0].id)
+        .unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].chapter_index, 1);
+}
+
 
 

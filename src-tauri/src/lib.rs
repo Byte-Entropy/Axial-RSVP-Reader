@@ -47,9 +47,12 @@ pub fn run() {
             commands::hydrate_chapter_ocr,
             commands::delete_book,
             commands::open_book_chapter,
+            commands::search_book,
             commands::start_session,
             commands::tick_countdown,
             commands::next_word,
+            commands::next_words,
+            commands::sync_prefetch_cursor,
             commands::pause_session,
             commands::resume_session,
             commands::stop_session,
@@ -67,6 +70,8 @@ pub fn run() {
             commands::bookmark_current,
             commands::get_bookmarks,
             commands::delete_bookmark,
+            commands::get_book_bookmarks,
+            commands::delete_book_bookmark,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Axial");

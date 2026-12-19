@@ -1,9 +1,9 @@
 use std::sync::Mutex;
 
-use rsvp_core::books::{BookIndex, LibraryCatalog};
+use rsvp_core::books::{BookIndex, BookSearchHit, LibraryCatalog};
 use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
-use rsvp_core::service::{AppService, BookSessionStart, LoadedHistoryText};
+use rsvp_core::service::{AppService, BookBookmarkEntry, BookSessionStart, LoadedHistoryText};
 use rsvp_core::session::{SentenceGroup, SessionSnapshot, WordFrame};
 use rsvp_core::storage::{AppConfig, BackupImportSummary, BookmarkEntry, UserPreferences};
 use tauri::State;
@@ -236,6 +236,16 @@ pub fn open_book_chapter(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn search_book(
+    state: State<'_, AppState>,
+    book_id: String,
+    query: String,
+    max_hits: Option<usize>,
+) -> Result<Vec<BookSearchHit>, String> {
+    lock_service(&state)?.search_book(&book_id, &query, max_hits.unwrap_or(60))
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn start_session(
     state: State<'_, AppState>,
     text: String,
@@ -253,6 +263,22 @@ pub fn tick_countdown(state: State<'_, AppState>) -> Result<SessionSnapshot, Str
 #[tauri::command]
 pub fn next_word(state: State<'_, AppState>) -> Result<Option<WordFrame>, String> {
     Ok(lock_service(&state)?.next_word())
+}
+
+#[tauri::command]
+pub fn next_words(state: State<'_, AppState>, count: Option<usize>) -> Result<Vec<WordFrame>, String> {
+    Ok(lock_service(&state)?.next_words(count.unwrap_or(16)))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn sync_prefetch_cursor(
+    state: State<'_, AppState>,
+    displayed_index: usize,
+    unconsumed: usize,
+    unconsumed_ms: u64,
+) -> Result<(), String> {
+    lock_service(&state)?.sync_prefetch_cursor(displayed_index, unconsumed, unconsumed_ms);
+    Ok(())
 }
 
 #[tauri::command]
@@ -363,4 +389,21 @@ pub fn delete_bookmark(
     id: String,
 ) -> Result<Vec<BookmarkEntry>, String> {
     lock_service(&state)?.delete_bookmark(&id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn get_book_bookmarks(
+    state: State<'_, AppState>,
+    book_id: String,
+) -> Result<Vec<BookBookmarkEntry>, String> {
+    lock_service(&state)?.get_book_bookmarks(&book_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn delete_book_bookmark(
+    state: State<'_, AppState>,
+    book_id: String,
+    id: String,
+) -> Result<Vec<BookBookmarkEntry>, String> {
+    lock_service(&state)?.delete_book_bookmark(&book_id, &id)
 }
