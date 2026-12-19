@@ -105,6 +105,8 @@ pub struct SessionSnapshot {
 pub struct ReaderSession {
     raw_text: String,
     tokens: Vec<Token>,
+    sentence_starts: Vec<usize>,
+    paragraph_starts: Vec<usize>,
     index: usize,
     displayed_index: Option<usize>,
     target_wpm: u32,
@@ -136,6 +138,8 @@ impl ReaderSession {
         Self {
             raw_text: String::new(),
             tokens: Vec::new(),
+            sentence_starts: Vec::new(),
+            paragraph_starts: Vec::new(),
             index: 0,
             displayed_index: None,
             target_wpm: DEFAULT_WPM,
@@ -157,6 +161,20 @@ impl ReaderSession {
         }
     }
 
+    fn build_structure_indices(tokens: &[Token]) -> (Vec<usize>, Vec<usize>) {
+        let mut sentence_starts: Vec<usize> = Vec::new();
+        let mut paragraph_starts: Vec<usize> = Vec::new();
+        for (idx, tok) in tokens.iter().enumerate() {
+            while sentence_starts.len() <= tok.sentence_idx {
+                sentence_starts.push(idx);
+            }
+            while paragraph_starts.len() <= tok.paragraph_idx {
+                paragraph_starts.push(idx);
+            }
+        }
+        (sentence_starts, paragraph_starts)
+    }
+
     fn trigger_speed_dip_recovery(&mut self) {
         let dipped = clamp_wpm((self.target_wpm as f64 * SPEED_DIP_RATIO).round() as u32);
         self.effective_wpm = dipped;
@@ -170,10 +188,13 @@ impl ReaderSession {
         s_idx: usize,
         active_token_idx: Option<usize>,
     ) -> Vec<SentenceWordSpan> {
+        let Some(&start_i) = self.sentence_starts.get(s_idx) else {
+            return Vec::new();
+        };
         let mut spans: Vec<SentenceWordSpan> = Vec::new();
-        let mut i = 0;
+        let mut i = start_i;
 
-        while i < self.tokens.len() {
+        while i < self.tokens.len() && self.tokens[i].sentence_idx <= s_idx {
             let t = &self.tokens[i];
             if t.sentence_idx != s_idx
                 || !matches!(
@@ -347,8 +368,11 @@ impl ReaderSession {
             }
         }
 
+        let (sentence_starts, paragraph_starts) = Self::build_structure_indices(&tokens);
         self.raw_text = text.to_string();
         self.tokens = tokens;
+        self.sentence_starts = sentence_starts;
+        self.paragraph_starts = paragraph_starts;
         self.toc = toc;
         self.index = safe_index;
         self.displayed_index = None;
@@ -569,9 +593,9 @@ impl ReaderSession {
         let anchor = self.displayed_index.unwrap_or(self.index).min(self.tokens.len() - 1);
         let cur_sentence = self.tokens[anchor].sentence_idx;
         let cur_sentence_start = self
-            .tokens
-            .iter()
-            .position(|t| t.sentence_idx == cur_sentence)
+            .sentence_starts
+            .get(cur_sentence)
+            .copied()
             .unwrap_or(0);
 
         let target_idx = if delta < 0 {
@@ -579,16 +603,13 @@ impl ReaderSession {
                 cur_sentence_start
             } else {
                 let target_s = cur_sentence.saturating_sub(delta.unsigned_abs());
-                self.tokens
-                    .iter()
-                    .position(|t| t.sentence_idx == target_s)
-                    .unwrap_or(0)
+                self.sentence_starts.get(target_s).copied().unwrap_or(0)
             }
         } else if delta > 0 {
             let target_s = cur_sentence + delta as usize;
-            self.tokens
-                .iter()
-                .position(|t| t.sentence_idx >= target_s)
+            self.sentence_starts
+                .get(target_s)
+                .copied()
                 .unwrap_or(self.tokens.len() - 1)
         } else {
             anchor
@@ -612,9 +633,9 @@ impl ReaderSession {
         let anchor = self.displayed_index.unwrap_or(self.index).min(self.tokens.len() - 1);
         let cur_para = self.tokens[anchor].paragraph_idx;
         let cur_para_start = self
-            .tokens
-            .iter()
-            .position(|t| t.paragraph_idx == cur_para)
+            .paragraph_starts
+            .get(cur_para)
+            .copied()
             .unwrap_or(0);
 
         let target_idx = if delta < 0 {
@@ -622,16 +643,13 @@ impl ReaderSession {
                 cur_para_start
             } else {
                 let target_p = cur_para.saturating_sub(delta.unsigned_abs());
-                self.tokens
-                    .iter()
-                    .position(|t| t.paragraph_idx == target_p)
-                    .unwrap_or(0)
+                self.paragraph_starts.get(target_p).copied().unwrap_or(0)
             }
         } else if delta > 0 {
             let target_p = cur_para + delta as usize;
-            self.tokens
-                .iter()
-                .position(|t| t.paragraph_idx >= target_p)
+            self.paragraph_starts
+                .get(target_p)
+                .copied()
                 .unwrap_or(self.tokens.len() - 1)
         } else {
             anchor

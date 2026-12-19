@@ -17,8 +17,42 @@ export function initApp(doc = document, win = window, options = {}) {
     optionsModal: doc.getElementById("options-modal"),
     optionsCloseBtn: doc.getElementById("options-close-btn"),
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
+    homeViewSwitcher: doc.getElementById("home-view-switcher"),
+    tabQuickBtn: doc.getElementById("tab-quick-btn"),
+    tabBooksBtn: doc.getElementById("tab-books-btn"),
+    booksTabCount: doc.getElementById("books-tab-count"),
+    viewSwitchArrowBtn: doc.getElementById("view-switch-arrow-btn"),
+    viewArrowLabel: doc.getElementById("view-arrow-label"),
+    viewArrowGlyph: doc.getElementById("view-arrow-glyph"),
     settingsScreen: doc.getElementById("settings-screen"),
+    booksScreen: doc.getElementById("books-screen"),
+    booksDropZone: doc.getElementById("books-drop-zone"),
+    booksCacheMeta: doc.getElementById("books-cache-meta"),
+    bookFileInput: doc.getElementById("book-file-input"),
+    bookIndexingBanner: doc.getElementById("book-indexing-banner"),
+    bookIndexingText: doc.getElementById("book-indexing-text"),
+    booksError: doc.getElementById("books-error"),
+    bookSearchInput: doc.getElementById("book-search-input"),
+    bookDetailCard: doc.getElementById("book-detail-card"),
+    bookDetailTitle: doc.getElementById("book-detail-title"),
+    bookDetailFormat: doc.getElementById("book-detail-format"),
+    bookDetailMeta: doc.getElementById("book-detail-meta"),
+    bookDetailCloseBtn: doc.getElementById("book-detail-close-btn"),
+    bookDetailContinueBtn: doc.getElementById("book-detail-continue-btn"),
+    chapterSearchInput: doc.getElementById("chapter-search-input"),
+    bookDetailDeleteBtn: doc.getElementById("book-detail-delete-btn"),
+    bookChaptersList: doc.getElementById("book-chapters-list"),
+    booksShelfCount: doc.getElementById("books-shelf-count"),
+    booksList: doc.getElementById("books-list"),
+    booksEmpty: doc.getElementById("books-empty"),
     readerScreen: doc.getElementById("reader-screen"),
+    bookReaderBar: doc.getElementById("book-reader-bar"),
+    bookReaderChapterBadge: doc.getElementById("book-reader-chapter-badge"),
+    bookReaderTitle: doc.getElementById("book-reader-title"),
+    bookReaderOverall: doc.getElementById("book-reader-overall"),
+    bookPrevChBtn: doc.getElementById("book-prev-ch-btn"),
+    bookChaptersModalBtn: doc.getElementById("book-chapters-modal-btn"),
+    bookNextChBtn: doc.getElementById("book-next-ch-btn"),
     dropZoneCard: doc.getElementById("drop-zone-card"),
     sourceUrlInput: doc.getElementById("source-url-input"),
     fetchSourceBtn: doc.getElementById("fetch-source-btn"),
@@ -73,9 +107,11 @@ export function initApp(doc = document, win = window, options = {}) {
     quarantineMedia: doc.getElementById("quarantine-media"),
     quarantineBody: doc.getElementById("quarantine-body"),
     summaryCard: doc.getElementById("summary-card"),
+    summaryTitle: doc.getElementById("summary-title"),
     statWords: doc.getElementById("stat-words"),
     statAvgWpm: doc.getElementById("stat-avg-wpm"),
     statElapsed: doc.getElementById("stat-elapsed"),
+    summaryNextChapterBtn: doc.getElementById("summary-next-chapter-btn"),
     summaryRestartBtn: doc.getElementById("summary-restart-btn"),
     summaryLibraryBtn: doc.getElementById("summary-library-btn"),
     sectionBreadcrumb: doc.getElementById("section-breadcrumb"),
@@ -136,6 +172,11 @@ export function initApp(doc = document, win = window, options = {}) {
   let scientificWpm = 260;
   let hasSeenTour = false;
   let tourStepIdx = -1;
+  let activeHomeView = "settings";
+  let booksCatalog = { books: [], total_books: 0, total_words_indexed: 0, cached_chapters_in_ram: 0 };
+  let inspectedBookIndex = null;
+  let activeBookContext = null;
+  let isIndexingBook = false;
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
@@ -701,11 +742,446 @@ export function initApp(doc = document, win = window, options = {}) {
     els.formError.classList.remove("hidden");
   }
 
-  function showScreen(name) {
+  function showBooksError(msg) {
+    if (!els.booksError) return;
+    if (!msg) {
+      els.booksError.textContent = "";
+      els.booksError.classList.add("hidden");
+      return;
+    }
+    els.booksError.textContent = msg;
+    els.booksError.classList.remove("hidden");
+  }
+
+  function setBookIndexing(active, message = "") {
+    isIndexingBook = Boolean(active);
+    if (!els.bookIndexingBanner) return;
+    if (isIndexingBook) {
+      if (els.bookIndexingText) {
+        els.bookIndexingText.textContent = message || "Indexing book into cached chapters…";
+      }
+      els.bookIndexingBanner.classList.remove("hidden");
+    } else {
+      els.bookIndexingBanner.classList.add("hidden");
+    }
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    if (typeof Buffer !== "undefined") {
+      return Buffer.from(bytes).toString("base64");
+    }
+    const chunkSize = 0x8000;
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+    }
+    return win.btoa(parts.join(""));
+  }
+
+  function formatWordCount(words) {
+    const n = Number(words) || 0;
+    if (n >= 100000) return `${(n / 1000).toFixed(0)}k words`;
+    if (n >= 10000) return `${(n / 1000).toFixed(1)}k words`;
+    return `${n.toLocaleString("en-US")} words`;
+  }
+
+  function formatReadingEta(remainingWords, wpm) {
+    const speed = Math.max(50, Number(wpm) || 260);
+    const totalMins = Math.max(1, Math.round(Math.max(0, remainingWords) / speed));
+    const hrs = Math.floor(totalMins / 60);
+    const mins = totalMins % 60;
+    return hrs > 0 ? `~${hrs}h ${mins}m left` : `~${mins}m left`;
+  }
+
+  function syncHomeViewSwitcherUi() {
+    const isBooks = activeHomeView === "books";
+    els.tabQuickBtn?.classList.toggle("is-active", !isBooks);
+    els.tabQuickBtn?.setAttribute("aria-selected", String(!isBooks));
+    els.tabBooksBtn?.classList.toggle("is-active", isBooks);
+    els.tabBooksBtn?.setAttribute("aria-selected", String(isBooks));
+    if (els.viewArrowLabel) {
+      els.viewArrowLabel.textContent = isBooks ? "Quick Read" : "Books";
+    }
+    if (els.viewArrowGlyph) {
+      els.viewArrowGlyph.textContent = isBooks ? "←" : "→";
+    }
+    if (els.viewSwitchArrowBtn) {
+      els.viewSwitchArrowBtn.setAttribute(
+        "aria-label",
+        isBooks ? "Switch to Quick Read view" : "Switch to Books view"
+      );
+    }
+  }
+
+  function showScreen(name, direction = null) {
     const isReader = name === "reader";
-    els.settingsScreen.classList.toggle("active", !isReader);
-    els.readerScreen.classList.toggle("active", isReader);
+    const isBooks = name === "books";
+    const isSettings = !isReader && !isBooks;
+
+    if (!isReader) {
+      activeHomeView = isBooks ? "books" : "settings";
+    }
+
+    for (const sc of [els.settingsScreen, els.booksScreen, els.readerScreen]) {
+      sc?.classList.remove("slide-from-left", "slide-from-right");
+    }
+
+    els.settingsScreen?.classList.toggle("active", isSettings);
+    els.booksScreen?.classList.toggle("active", isBooks);
+    els.readerScreen?.classList.toggle("active", isReader);
+    els.homeViewSwitcher?.classList.toggle("hidden", isReader);
     els.editLayoutBtn?.classList.toggle("hidden", !isReader);
+
+    if (direction === "left" || direction === "right") {
+      const target = isBooks ? els.booksScreen : isSettings ? els.settingsScreen : null;
+      if (target) {
+        void target.offsetWidth;
+        target.classList.add(direction === "right" ? "slide-from-right" : "slide-from-left");
+      }
+    }
+
+    syncHomeViewSwitcherUi();
+  }
+
+  function switchHomeView(targetView) {
+    if (els.readerScreen?.classList.contains("active")) return;
+    const next = targetView === "books" ? "books" : "settings";
+    if (next === activeHomeView) return;
+    const dir = next === "books" ? "right" : "left";
+    showScreen(next, dir);
+    if (next === "books") {
+      void refreshBooksCatalog();
+    }
+  }
+
+  function syncBookReaderUi(currentWordInChapter = 0) {
+    if (!els.bookReaderBar) return;
+    if (!activeBookContext) {
+      els.bookReaderBar.classList.add("hidden");
+      return;
+    }
+    els.bookReaderBar.classList.remove("hidden");
+    const chNum = activeBookContext.chapter_index + 1;
+    if (els.bookReaderChapterBadge) {
+      els.bookReaderChapterBadge.textContent = `CH ${chNum} / ${activeBookContext.total_chapters}`;
+    }
+    if (els.bookReaderTitle) {
+      els.bookReaderTitle.textContent = `${activeBookContext.book_title} · ${activeBookContext.chapter_title}`;
+    }
+    if (els.bookReaderOverall) {
+      const globalPos =
+        activeBookContext.chapter_start_word_global +
+        Math.min(currentWordInChapter, activeBookContext.chapter_word_count);
+      const bookPct =
+        activeBookContext.book_total_words > 0
+          ? Math.min(100, Math.round((globalPos / activeBookContext.book_total_words) * 100))
+          : 0;
+      els.bookReaderOverall.textContent = `${bookPct}% book`;
+    }
+    if (els.bookPrevChBtn) els.bookPrevChBtn.disabled = !activeBookContext.has_prev_chapter;
+    if (els.bookNextChBtn) els.bookNextChBtn.disabled = !activeBookContext.has_next_chapter;
+  }
+
+  function renderBookDetail() {
+    if (!els.bookDetailCard || !els.bookChaptersList) return;
+    if (!inspectedBookIndex) {
+      els.bookDetailCard.classList.add("hidden");
+      return;
+    }
+    const { summary, chapters } = inspectedBookIndex;
+    els.bookDetailCard.classList.remove("hidden");
+    if (els.bookDetailTitle) els.bookDetailTitle.textContent = summary.title;
+    if (els.bookDetailFormat) els.bookDetailFormat.textContent = (summary.format || "book").toUpperCase();
+    const parts = [];
+    if (summary.author) parts.push(summary.author);
+    parts.push(`${summary.total_chapters} chapters`);
+    if (summary.total_pages) parts.push(`${summary.total_pages} pages`);
+    parts.push(formatWordCount(summary.total_words));
+    parts.push(`${summary.percent}% read`);
+    parts.push(formatReadingEta(summary.total_words - summary.global_word_offset, summary.wpm));
+    if (els.bookDetailMeta) els.bookDetailMeta.textContent = parts.join(" · ");
+    if (els.bookDetailContinueBtn) {
+      els.bookDetailContinueBtn.textContent =
+        summary.global_word_offset > 0
+          ? `Continue Ch ${summary.current_chapter + 1}`
+          : "Start Chapter 1";
+    }
+
+    const filter = (els.chapterSearchInput?.value || "").trim().toLowerCase();
+    els.bookChaptersList.innerHTML = "";
+    const filtered = chapters.filter((ch) => {
+      if (!filter) return true;
+      const pageTxt = ch.page_start ? `p.${ch.page_start} ${ch.page_end || ""}` : "";
+      return (
+        ch.title.toLowerCase().includes(filter) ||
+        String(ch.index + 1).includes(filter) ||
+        pageTxt.includes(filter) ||
+        (ch.preview || "").toLowerCase().includes(filter)
+      );
+    });
+
+    for (const ch of filtered) {
+      const li = doc.createElement("li");
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.className =
+        ch.index === summary.current_chapter
+          ? "chapter-item-btn is-active"
+          : "chapter-item-btn";
+
+      const top = doc.createElement("div");
+      top.className = "chapter-item-top";
+
+      const left = doc.createElement("div");
+      left.className = "chapter-item-left";
+      const num = doc.createElement("span");
+      num.className = "chapter-num";
+      num.textContent = String(ch.index + 1).padStart(2, "0");
+      const title = doc.createElement("span");
+      title.className = "chapter-title";
+      title.textContent = ch.title;
+      left.appendChild(num);
+      left.appendChild(title);
+
+      const stats = doc.createElement("span");
+      stats.className = "chapter-stats";
+      const pageLabel =
+        ch.page_start && ch.page_end && ch.page_start !== ch.page_end
+          ? `p.${ch.page_start}–${ch.page_end} · `
+          : ch.page_start
+            ? `p.${ch.page_start} · `
+            : "";
+      stats.textContent = `${pageLabel}${ch.word_count.toLocaleString("en-US")}w · ${ch.percent}%`;
+
+      top.appendChild(left);
+      top.appendChild(stats);
+      btn.appendChild(top);
+
+      if (ch.preview) {
+        const prev = doc.createElement("span");
+        prev.className = "chapter-preview";
+        prev.textContent = ch.preview;
+        btn.appendChild(prev);
+      }
+
+      btn.addEventListener("click", () => {
+        const startWord = ch.index === summary.current_chapter ? null : 0;
+        void openBookChapter(summary.id, ch.index, startWord);
+      });
+
+      li.appendChild(btn);
+      els.bookChaptersList.appendChild(li);
+    }
+  }
+
+  function renderBooksShelf() {
+    const books = Array.isArray(booksCatalog?.books) ? booksCatalog.books : [];
+    const totalBooks = booksCatalog?.total_books ?? books.length;
+    const totalWords = booksCatalog?.total_words_indexed ?? 0;
+    const ramCached = booksCatalog?.cached_chapters_in_ram ?? 0;
+
+    if (els.booksTabCount) els.booksTabCount.textContent = String(totalBooks);
+    if (els.booksShelfCount) els.booksShelfCount.textContent = `${totalBooks} indexed`;
+    if (els.booksCacheMeta) {
+      els.booksCacheMeta.textContent =
+        totalBooks > 0
+          ? `${totalBooks} book${totalBooks === 1 ? "" : "s"} · ${formatWordCount(totalWords)} · ${ramCached} ch warm in RAM`
+          : "0 books · local chapter cache";
+    }
+
+    if (!els.booksList) return;
+    const query = (els.bookSearchInput?.value || "").trim().toLowerCase();
+    const visible = books.filter((b) => {
+      if (!query) return true;
+      return (
+        (b.title || "").toLowerCase().includes(query) ||
+        (b.author || "").toLowerCase().includes(query) ||
+        (b.format || "").toLowerCase().includes(query)
+      );
+    });
+
+    els.booksList.innerHTML = "";
+    els.booksEmpty?.classList.toggle("hidden", books.length > 0);
+
+    for (const book of visible) {
+      const li = doc.createElement("li");
+      li.className = "book-card";
+      li.dataset.bookId = book.id;
+
+      const top = doc.createElement("div");
+      top.className = "book-card-top";
+
+      const info = doc.createElement("div");
+      info.className = "book-card-info";
+
+      const titleRow = doc.createElement("div");
+      titleRow.className = "book-title-row";
+      const titleEl = doc.createElement("h3");
+      titleEl.className = "book-title";
+      titleEl.textContent = book.title;
+      const fmtTag = doc.createElement("span");
+      fmtTag.className = "format-tag";
+      fmtTag.textContent = (book.format || "book").toUpperCase();
+      titleRow.appendChild(titleEl);
+      titleRow.appendChild(fmtTag);
+
+      const metaRow = doc.createElement("div");
+      metaRow.className = "book-meta-row";
+      const metaParts = [];
+      if (book.author) metaParts.push(book.author);
+      metaParts.push(`Ch ${book.current_chapter + 1}/${book.total_chapters}`);
+      if (book.total_pages) metaParts.push(`${book.total_pages} pp`);
+      metaParts.push(formatWordCount(book.total_words));
+      metaParts.push(`${book.percent}%`);
+      metaParts.push(formatReadingEta(book.total_words - book.global_word_offset, book.wpm));
+      metaRow.textContent = metaParts.join(" · ");
+
+      info.appendChild(titleRow);
+      info.appendChild(metaRow);
+
+      const actions = doc.createElement("div");
+      actions.className = "book-card-actions";
+
+      const readBtn = doc.createElement("button");
+      readBtn.type = "button";
+      readBtn.className = "btn btn-primary btn-sm book-open-btn";
+      readBtn.textContent = book.global_word_offset > 0 ? "Continue" : "Read";
+      readBtn.addEventListener("click", () => {
+        void openBookChapter(book.id, book.current_chapter, null);
+      });
+
+      const chaptersBtn = doc.createElement("button");
+      chaptersBtn.type = "button";
+      chaptersBtn.className = "btn btn-tonal btn-sm book-chapters-btn";
+      chaptersBtn.textContent = "Chapters";
+      chaptersBtn.addEventListener("click", () => {
+        void inspectBook(book.id);
+      });
+
+      const delBtn = doc.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-sm book-delete-btn";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async () => {
+        try {
+          showBooksError("");
+          const updated = await invoke("delete_book", { book_id: book.id });
+          if (inspectedBookIndex?.summary?.id === book.id) {
+            inspectedBookIndex = null;
+            renderBookDetail();
+          }
+          booksCatalog = updated;
+          renderBooksShelf();
+        } catch (err) {
+          showBooksError(String(err));
+        }
+      });
+
+      actions.appendChild(readBtn);
+      actions.appendChild(chaptersBtn);
+      actions.appendChild(delBtn);
+
+      top.appendChild(info);
+      top.appendChild(actions);
+
+      const track = doc.createElement("div");
+      track.className = "book-progress-track";
+      const fill = doc.createElement("div");
+      fill.className = "book-progress-fill";
+      fill.style.width = `${Math.min(100, Math.max(0, book.percent || 0))}%`;
+      track.appendChild(fill);
+
+      li.appendChild(top);
+      li.appendChild(track);
+      els.booksList.appendChild(li);
+    }
+  }
+
+  async function refreshBooksCatalog() {
+    try {
+      booksCatalog = await invoke("list_books");
+      renderBooksShelf();
+      if (inspectedBookIndex?.summary?.id) {
+        try {
+          inspectedBookIndex = await invoke("get_book_index", {
+            book_id: inspectedBookIndex.summary.id,
+          });
+          renderBookDetail();
+        } catch {
+          inspectedBookIndex = null;
+          renderBookDetail();
+        }
+      }
+    } catch {
+      // Ignore if test transport doesn't implement list_books
+    }
+  }
+
+  async function inspectBook(bookId) {
+    try {
+      showBooksError("");
+      inspectedBookIndex = await invoke("get_book_index", { book_id: bookId });
+      if (els.chapterSearchInput) els.chapterSearchInput.value = "";
+      renderBookDetail();
+      try {
+        els.bookDetailCard?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      } catch {}
+    } catch (err) {
+      showBooksError(String(err));
+    }
+  }
+
+  async function importBookFile(file) {
+    if (!file || isIndexingBook) return;
+    try {
+      showBooksError("");
+      setBookIndexing(true, `Indexing "${file.name}" into cached chapters…`);
+      const buf = await file.arrayBuffer();
+      const bytes_b64 = arrayBufferToBase64(buf);
+      const indexed = await invoke("import_book_b64", {
+        filename: file.name,
+        bytes_b64,
+      });
+      inspectedBookIndex = indexed;
+      if (els.chapterSearchInput) els.chapterSearchInput.value = "";
+      await refreshBooksCatalog();
+      renderBookDetail();
+    } catch (err) {
+      showBooksError(String(err));
+    } finally {
+      setBookIndexing(false);
+    }
+  }
+
+  async function openBookChapter(bookId, chapterIndex = null, startWordIndex = null) {
+    try {
+      showBooksError("");
+      await persistPreferences();
+      const token = timerGuard.nextToken();
+      const args = { book_id: bookId };
+      if (chapterIndex !== null && chapterIndex !== undefined) {
+        args.chapter_index = chapterIndex;
+      }
+      if (startWordIndex !== null && startWordIndex !== undefined) {
+        args.start_word_index = startWordIndex;
+      }
+      const started = await invoke("open_book_chapter", args);
+      if (!timerGuard.isCurrent(token)) return;
+      activeBookContext = started.book || null;
+      showScreen("reader");
+      applySnapshot(started.snapshot);
+      syncBookReaderUi(started.snapshot.index);
+      focusReaderStageSmooth();
+      void refreshBookmarks();
+      if (started.snapshot.state?.kind === "countdown") {
+        scheduleCountdown(token);
+      } else if (started.snapshot.state?.kind === "playing") {
+        void runPlaybackLoop(token);
+      }
+    } catch (err) {
+      showBooksError(String(err));
+    }
   }
 
   function isScientificModeActive() {
@@ -897,6 +1373,30 @@ export function initApp(doc = document, win = window, options = {}) {
     if (els.statWords) els.statWords.textContent = String(stats?.words_read ?? 0);
     if (els.statAvgWpm) els.statAvgWpm.textContent = String(stats?.average_wpm ?? currentTargetWpm);
     if (els.statElapsed) els.statElapsed.textContent = formatElapsed(stats?.elapsed_ms ?? 0);
+    if (activeBookContext) {
+      const chNum = activeBookContext.chapter_index + 1;
+      if (els.summaryTitle) {
+        els.summaryTitle.textContent = activeBookContext.has_next_chapter
+          ? `Chapter ${chNum} Complete`
+          : "Book Complete";
+      }
+      if (els.summaryNextChapterBtn) {
+        els.summaryNextChapterBtn.classList.toggle("hidden", !activeBookContext.has_next_chapter);
+      }
+      if (els.summaryRestartBtn) {
+        els.summaryRestartBtn.classList.toggle("btn-primary", !activeBookContext.has_next_chapter);
+        els.summaryRestartBtn.classList.toggle("btn-tonal", activeBookContext.has_next_chapter);
+      }
+      if (els.summaryLibraryBtn) els.summaryLibraryBtn.textContent = "Back to Books";
+    } else {
+      if (els.summaryTitle) els.summaryTitle.textContent = "Session Complete";
+      els.summaryNextChapterBtn?.classList.add("hidden");
+      if (els.summaryRestartBtn) {
+        els.summaryRestartBtn.classList.add("btn-primary");
+        els.summaryRestartBtn.classList.remove("btn-tonal");
+      }
+      if (els.summaryLibraryBtn) els.summaryLibraryBtn.textContent = "Back to Library";
+    }
     els.summaryCard.classList.remove("hidden");
   }
 
@@ -925,6 +1425,9 @@ export function initApp(doc = document, win = window, options = {}) {
       : label;
     els.progressBar.style.width = `${percent}%`;
     els.progressTrack?.setAttribute("aria-valuenow", String(percent));
+    if (activeBookContext) {
+      syncBookReaderUi(index);
+    }
   }
 
   function syncWpmUi(targetWpm, effectiveWpm = targetWpm) {
@@ -1025,6 +1528,35 @@ export function initApp(doc = document, win = window, options = {}) {
   function openTocModal() {
     if (!els.tocModal || !els.tocList) return;
     els.tocList.innerHTML = "";
+
+    if (activeBookContext && Array.isArray(activeBookContext.chapters) && activeBookContext.chapters.length > 0) {
+      els.tocEmpty?.classList.add("hidden");
+      for (const ch of activeBookContext.chapters) {
+        const li = doc.createElement("li");
+        const btn = doc.createElement("button");
+        btn.type = "button";
+        btn.className =
+          ch.index === activeBookContext.chapter_index
+            ? "toc-item-btn is-active"
+            : "toc-item-btn";
+        const label = doc.createElement("span");
+        label.textContent = `${String(ch.index + 1).padStart(2, "0")}. ${ch.title}`;
+        const pct = doc.createElement("span");
+        pct.className = "toc-percent";
+        pct.textContent = `${ch.percent}%`;
+        btn.appendChild(label);
+        btn.appendChild(pct);
+        btn.addEventListener("click", () => {
+          closeTocModal();
+          void openBookChapter(activeBookContext.book_id, ch.index, 0);
+        });
+        li.appendChild(btn);
+        els.tocList.appendChild(li);
+      }
+      els.tocModal.classList.remove("hidden");
+      return;
+    }
+
     const hasItems = currentToc.length > 0;
     els.tocEmpty?.classList.toggle("hidden", hasItems);
     for (const entry of currentToc) {
@@ -1330,6 +1862,8 @@ export function initApp(doc = document, win = window, options = {}) {
       const args = forceStartIndex === null ? { text, wpm } : { text, wpm, start_index: forceStartIndex };
       const snap = await invoke("start_session", args);
       if (!timerGuard.isCurrent(token)) return;
+      activeBookContext = null;
+      syncBookReaderUi(0);
       showScreen("reader");
       applySnapshot(snap);
       focusReaderStageSmooth();
@@ -1376,12 +1910,20 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   async function handleStop() {
+    const returnToBooks = activeBookContext !== null;
     timerGuard.cancel();
     setTheatreMode(false);
     await invoke("stop_session");
+    activeBookContext = null;
+    syncBookReaderUi(0);
     setReaderState("idle");
-    showScreen("settings");
-    await refreshConfig();
+    if (returnToBooks) {
+      showScreen("books");
+      await refreshBooksCatalog();
+    } else {
+      showScreen("settings");
+      await refreshConfig();
+    }
   }
 
   async function handleLiveWpmChange(rawWpm) {
@@ -1537,11 +2079,24 @@ export function initApp(doc = document, win = window, options = {}) {
       showError("");
       showArxivBanner(null);
       const buf = await file.arrayBuffer();
-      const bytes = Array.from(new Uint8Array(buf));
-      const docResult = await invoke("ingest_file", {
-        filename: file.name,
-        bytes,
-      });
+      const bytes_b64 = arrayBufferToBase64(buf);
+      let docResult;
+      try {
+        docResult = await invoke("ingest_file_b64", {
+          filename: file.name,
+          bytes_b64,
+        });
+      } catch (err) {
+        if (String(err).includes("unknown command")) {
+          const bytes = Array.from(new Uint8Array(buf));
+          docResult = await invoke("ingest_file", {
+            filename: file.name,
+            bytes,
+          });
+        } else {
+          throw err;
+        }
+      }
       els.userInput.value = docResult.text;
       if (docResult.detected_arxiv_id) {
         showArxivBanner(docResult.detected_arxiv_id);
@@ -1841,8 +2396,136 @@ export function initApp(doc = document, win = window, options = {}) {
     if (event.target === els.tocModal) closeTocModal();
   });
 
-  els.summaryRestartBtn?.addEventListener("click", () => void handleStart(0));
+  els.summaryNextChapterBtn?.addEventListener("click", () => {
+    if (activeBookContext?.has_next_chapter) {
+      void openBookChapter(
+        activeBookContext.book_id,
+        activeBookContext.chapter_index + 1,
+        0
+      );
+    }
+  });
+  els.summaryRestartBtn?.addEventListener("click", () => {
+    if (activeBookContext) {
+      void openBookChapter(activeBookContext.book_id, activeBookContext.chapter_index, 0);
+    } else {
+      void handleStart(0);
+    }
+  });
   els.summaryLibraryBtn?.addEventListener("click", () => void handleStop());
+
+  // Home view switcher (Quick Read <-> Books) + directional arrow + touch swipe
+  els.tabQuickBtn?.addEventListener("click", () => switchHomeView("settings"));
+  els.tabBooksBtn?.addEventListener("click", () => switchHomeView("books"));
+  els.viewSwitchArrowBtn?.addEventListener("click", () => {
+    switchHomeView(activeHomeView === "books" ? "settings" : "books");
+  });
+
+  // Books file import, drag-and-drop, search, and chapter inspector controls
+  els.bookFileInput?.addEventListener("change", async () => {
+    const file = els.bookFileInput.files?.[0];
+    if (!file) return;
+    await importBookFile(file);
+    els.bookFileInput.value = "";
+  });
+
+  const booksDropTarget = els.booksDropZone || els.booksScreen;
+  booksDropTarget?.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    els.booksDropZone?.classList.add("drag-over");
+  });
+  booksDropTarget?.addEventListener("dragleave", () => {
+    els.booksDropZone?.classList.remove("drag-over");
+  });
+  booksDropTarget?.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    els.booksDropZone?.classList.remove("drag-over");
+    const file = event.dataTransfer?.files?.[0];
+    if (file) {
+      await importBookFile(file);
+    }
+  });
+
+  els.bookSearchInput?.addEventListener("input", () => renderBooksShelf());
+  els.chapterSearchInput?.addEventListener("input", () => renderBookDetail());
+  els.bookDetailCloseBtn?.addEventListener("click", () => {
+    inspectedBookIndex = null;
+    renderBookDetail();
+  });
+  els.bookDetailContinueBtn?.addEventListener("click", () => {
+    if (!inspectedBookIndex?.summary) return;
+    void openBookChapter(
+      inspectedBookIndex.summary.id,
+      inspectedBookIndex.summary.current_chapter,
+      null
+    );
+  });
+  els.bookDetailDeleteBtn?.addEventListener("click", async () => {
+    if (!inspectedBookIndex?.summary?.id) return;
+    try {
+      showBooksError("");
+      const updated = await invoke("delete_book", { book_id: inspectedBookIndex.summary.id });
+      inspectedBookIndex = null;
+      renderBookDetail();
+      booksCatalog = updated;
+      renderBooksShelf();
+    } catch (err) {
+      showBooksError(String(err));
+    }
+  });
+
+  els.bookPrevChBtn?.addEventListener("click", () => {
+    if (activeBookContext?.has_prev_chapter) {
+      void openBookChapter(activeBookContext.book_id, activeBookContext.chapter_index - 1, 0);
+    }
+  });
+  els.bookNextChBtn?.addEventListener("click", () => {
+    if (activeBookContext?.has_next_chapter) {
+      void openBookChapter(activeBookContext.book_id, activeBookContext.chapter_index + 1, 0);
+    }
+  });
+  els.bookChaptersModalBtn?.addEventListener("click", openTocModal);
+
+  // Horizontal touch swipe on Home screens switches cleanly between Quick Read and Books
+  const appShell = doc.getElementById("app");
+  let homeSwipeStartX = null;
+  let homeSwipeStartY = null;
+  let homeSwipeBlocked = false;
+  appShell?.addEventListener("touchstart", (event) => {
+    if (els.readerScreen?.classList.contains("active")) {
+      homeSwipeStartX = null;
+      return;
+    }
+    const target = event.target;
+    homeSwipeBlocked = Boolean(
+      target?.closest?.('input, textarea, select, .modal-backdrop, .tour-overlay')
+    );
+    const t = event.changedTouches?.[0];
+    if (!t || homeSwipeBlocked) {
+      homeSwipeStartX = null;
+      return;
+    }
+    homeSwipeStartX = t.clientX;
+    homeSwipeStartY = t.clientY;
+  }, { passive: true });
+  appShell?.addEventListener("touchend", (event) => {
+    if (homeSwipeStartX === null || homeSwipeStartY === null || homeSwipeBlocked) return;
+    if (els.readerScreen?.classList.contains("active")) return;
+    const t = event.changedTouches?.[0];
+    if (!t) return;
+    const dx = t.clientX - homeSwipeStartX;
+    const dy = t.clientY - homeSwipeStartY;
+    homeSwipeStartX = null;
+    homeSwipeStartY = null;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      if (dx < 0 && activeHomeView === "settings") {
+        switchHomeView("books");
+      } else if (dx > 0 && activeHomeView === "books") {
+        switchHomeView("settings");
+      }
+    }
+  }, { passive: true });
+
   els.fontScaleSelect?.addEventListener("change", () => {
     applyFontScale(els.fontScaleSelect.value);
     void persistPreferences();
@@ -1877,7 +2560,7 @@ export function initApp(doc = document, win = window, options = {}) {
   }, { passive: true });
 
   // Tactile color-inversion feedback on all interactive buttons/chips/pills (noticeable even on quick touch taps)
-  const INVERT_SELECTOR = ".btn, .toggle-chip, .outline-tray-pill, .toc-item-btn, .preview-word, .preview-eye-btn, .layout-eye-btn";
+  const INVERT_SELECTOR = ".btn, .toggle-chip, .outline-tray-pill, .toc-item-btn, .preview-word, .preview-eye-btn, .layout-eye-btn, .view-tab-btn, .chapter-item-btn";
   const pressedTimestamps = new WeakMap();
   doc.addEventListener("pointerdown", (event) => {
     const target = event.target?.closest?.(INVERT_SELECTOR);
@@ -1900,7 +2583,7 @@ export function initApp(doc = document, win = window, options = {}) {
   win.addEventListener("orientationchange", hideTouchTooltip, { passive: true });
 
   // Hardware Back button support (Android/mobile):
-  // closes open modals -> returns from Reader to Settings -> requires double-back to exit from menu
+  // closes open modals -> returns from Reader -> closes Book detail / Books tab -> double-back to exit
   let lastBackMenuPress = 0;
   let exitToastTimer = null;
   try {
@@ -1937,6 +2620,16 @@ export function initApp(doc = document, win = window, options = {}) {
     }
     if (els.readerScreen.classList.contains("active")) {
       void handleStop();
+      try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
+      return;
+    }
+    if (els.booksScreen?.classList.contains("active")) {
+      if (inspectedBookIndex) {
+        inspectedBookIndex = null;
+        renderBookDetail();
+      } else {
+        switchHomeView("settings");
+      }
       try { win.history?.pushState?.({ view: "guard" }, ""); } catch {}
       return;
     }
@@ -2021,6 +2714,11 @@ export function initApp(doc = document, win = window, options = {}) {
       body: "Paste text, drop a PDF, EPUB, DOCX, or Markdown file, or fetch any URL, arXiv ID, DOI, or RSS feed.",
     },
     {
+      selector: "#home-view-switcher",
+      title: "Books & Long Documents",
+      body: "Tap Books →, swipe left on mobile, or press Alt+→ on PC for 500+ page books—indexed once into cached chapters for instant loading.",
+    },
+    {
       selector: ".controls-main",
       title: "Target Speed & Start",
       body: "Dial your reading speed in WPM. Axial ramps up smoothly on start and slows immediately when you lower it.",
@@ -2038,7 +2736,7 @@ export function initApp(doc = document, win = window, options = {}) {
     {
       selector: "#shortcuts-btn",
       title: "Help & Gestures Anytime",
-      body: "In the reader, tap or press Space to pause, swipe or use arrows to step, and open Help anytime to replay this tour.",
+      body: "In the reader, tap or press Space to pause, swipe or use arrows to step, Alt+[/] for book chapters, and open Help anytime to replay this tour.",
     },
   ];
 
@@ -2093,7 +2791,7 @@ export function initApp(doc = document, win = window, options = {}) {
     els.shortcutsModal?.classList.add("hidden");
     els.optionsModal?.classList.add("hidden");
     els.layoutModal?.classList.add("hidden");
-    if (els.readerScreen.classList.contains("active")) {
+    if (!els.settingsScreen.classList.contains("active")) {
       showScreen("settings");
     }
     tourStepIdx = 0;
@@ -2168,7 +2866,40 @@ export function initApp(doc = document, win = window, options = {}) {
   });
 
   doc.addEventListener("keydown", (event) => {
-    if (!els.readerScreen.classList.contains("active")) return;
+    const isReaderActive = els.readerScreen.classList.contains("active");
+
+    // Seamless Home view navigation on PC (Quick Read <-> Books) + ? help shortcut
+    if (!isReaderActive) {
+      const activeTag = doc.activeElement?.tagName;
+      const inEditable = activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT";
+      if (event.altKey && event.code === "ArrowRight") {
+        event.preventDefault();
+        switchHomeView("books");
+        return;
+      }
+      if (event.altKey && event.code === "ArrowLeft") {
+        event.preventDefault();
+        switchHomeView("settings");
+        return;
+      }
+      if (event.code === "Escape") {
+        if (els.optionsModal && !els.optionsModal.classList.contains("hidden")) {
+          els.optionsModal.classList.add("hidden");
+        } else if (els.shortcutsModal && !els.shortcutsModal.classList.contains("hidden")) {
+          els.shortcutsModal.classList.add("hidden");
+        } else if (inspectedBookIndex) {
+          inspectedBookIndex = null;
+          renderBookDetail();
+        }
+        return;
+      }
+      if (!inEditable && event.key === "?") {
+        event.preventDefault();
+        els.shortcutsModal?.classList.toggle("hidden");
+      }
+      return;
+    }
+
     if (event.code === "Space") {
       if (event.repeat) return;
       event.preventDefault();
@@ -2198,6 +2929,16 @@ export function initApp(doc = document, win = window, options = {}) {
         closeTocModal();
       } else {
         openTocModal();
+      }
+    } else if (event.altKey && event.key === "[") {
+      if (activeBookContext?.has_prev_chapter) {
+        event.preventDefault();
+        void openBookChapter(activeBookContext.book_id, activeBookContext.chapter_index - 1, 0);
+      }
+    } else if (event.altKey && event.key === "]") {
+      if (activeBookContext?.has_next_chapter) {
+        event.preventDefault();
+        void openBookChapter(activeBookContext.book_id, activeBookContext.chapter_index + 1, 0);
       }
     } else if (event.code === "ArrowLeft") {
       event.preventDefault();
@@ -2246,7 +2987,8 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   });
 
-  const ready = refreshConfig().then((cfg) => {
+  const ready = refreshConfig().then(async (cfg) => {
+    await refreshBooksCatalog();
     // Launch the quick spotlight tour automatically on first run (outside headless test harnesses)
     const isRealViewport = (win.innerWidth || 0) > 0 && !options.disableAutoTour && !win.__AXIAL_DISABLE_AUTO_TOUR__;
     if (!hasSeenTour && isRealViewport && els.tourOverlay) {

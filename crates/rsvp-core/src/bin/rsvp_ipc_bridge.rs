@@ -97,6 +97,61 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let doc = service.ingest_file(filename, &bytes)?;
             Ok(serde_json::to_value(doc).unwrap())
         }
+        "ingest_file_b64" => {
+            let filename = req.args["filename"]
+                .as_str()
+                .ok_or_else(|| "missing filename".to_string())?;
+            let bytes_b64 = req.args["bytes_b64"]
+                .as_str()
+                .ok_or_else(|| "missing bytes_b64".to_string())?;
+            let doc = service.ingest_file_b64(filename, bytes_b64)?;
+            Ok(serde_json::to_value(doc).unwrap())
+        }
+        "list_books" => Ok(serde_json::to_value(service.list_books()).unwrap()),
+        "get_book_index" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let index = service.get_book_index(book_id)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "import_book" => {
+            let filename = req.args["filename"]
+                .as_str()
+                .ok_or_else(|| "missing filename".to_string())?;
+            let bytes: Vec<u8> = serde_json::from_value(req.args["bytes"].clone())
+                .map_err(|e| format!("invalid bytes: {e}"))?;
+            let index = service.import_book(filename, &bytes)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "import_book_b64" => {
+            let filename = req.args["filename"]
+                .as_str()
+                .ok_or_else(|| "missing filename".to_string())?;
+            let bytes_b64 = req.args["bytes_b64"]
+                .as_str()
+                .ok_or_else(|| "missing bytes_b64".to_string())?;
+            let index = service.import_book_b64(filename, bytes_b64)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "delete_book" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let catalog = service.delete_book(book_id)?;
+            Ok(serde_json::to_value(catalog).unwrap())
+        }
+        "open_book_chapter" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let chapter_index = req.args["chapter_index"].as_u64().map(|v| v as usize);
+            let start_word_index = req.args["start_word_index"].as_u64().map(|v| v as usize);
+            let wpm_override = req.args["wpm"].as_u64().map(|v| v as u32);
+            let started =
+                service.open_book_chapter(book_id, chapter_index, start_word_index, wpm_override)?;
+            Ok(serde_json::to_value(started).unwrap())
+        }
         "fetch_source" => {
             let input = req.args["input"]
                 .as_str()

@@ -983,7 +983,60 @@ fn extract_html_from_mhtml(raw: &str) -> String {
     }
 }
 
-pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
+/// Decodes a standard Base64 string (ignoring ASCII whitespace) into raw bytes.
+pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err("Invalid base64 payload".to_string()),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedEpubBook {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub chapters: Vec<(String, String)>,
+}
+
+fn infer_chapter_title_from_text(text: &str, fallback_idx: usize) -> String {
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix('#') {
+            let heading = rest.trim_start_matches('#').trim();
+            if !heading.is_empty() && heading.chars().count() <= 90 {
+                return heading.to_string();
+            }
+        }
+    }
+    format!("Chapter {}", fallback_idx + 1)
+}
+
+/// Extracts an EPUB into structured `(title, author, chapters)` in spine order so long books
+/// can be chapter-indexed and lazily loaded without flattening into a single giant string.
+pub fn parse_epub_chapters(bytes: &[u8]) -> Result<ExtractedEpubBook, String> {
     let cursor = Cursor::new(bytes);
     let mut archive = ZipArchive::new(cursor).map_err(|e| format!("Invalid EPUB archive: {e}"))?;
 
@@ -1002,7 +1055,7 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
         .map(|(dir, _)| format!("{dir}/"))
         .unwrap_or_default();
 
-    // 2. Parse OPF manifest + spine order
+    // 2. Parse OPF manifest + spine order + title/author metadata
     let mut opf_xml = String::new();
     archive
         .by_name(&opf_path)
@@ -1013,15 +1066,19 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
     let mut manifest: HashMap<String, String> = HashMap::new();
     let mut spine: Vec<String> = Vec::new();
     let mut title: Option<String> = None;
+    let mut author: Option<String> = None;
 
     let mut reader = Reader::from_str(&opf_xml);
     let mut in_title = false;
+    let mut in_creator = false;
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
                 if name == "title" {
                     in_title = true;
+                } else if name == "creator" {
+                    in_creator = true;
                 } else if name == "item" {
                     let mut id = None;
                     let mut href = None;
@@ -1071,11 +1128,23 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
                 }
             }
             Ok(Event::Text(t)) if in_title => {
-                title = Some(t.unescape().unwrap_or_default().trim().to_string());
+                let val = t.unescape().unwrap_or_default().trim().to_string();
+                if !val.is_empty() && title.is_none() {
+                    title = Some(val);
+                }
+            }
+            Ok(Event::Text(t)) if in_creator => {
+                let val = t.unescape().unwrap_or_default().trim().to_string();
+                if !val.is_empty() && author.is_none() {
+                    author = Some(val);
+                }
             }
             Ok(Event::End(e)) => {
-                if e.local_name().as_ref() == b"title" {
+                let local = e.local_name();
+                if local.as_ref() == b"title" {
                     in_title = false;
+                } else if local.as_ref() == b"creator" {
+                    in_creator = false;
                 }
             }
             Ok(Event::Eof) => break,
@@ -1088,14 +1157,30 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
     let mut chapters = Vec::new();
     for idref in spine {
         if let Some(href) = manifest.get(&idref) {
-            let full_path = format!("{opf_dir}{href}");
-            if let Ok(mut entry) = archive.by_name(&full_path) {
-                let mut html = String::new();
-                if entry.read_to_string(&mut html).is_ok() {
-                    let parsed = parse_html(&html);
-                    if !parsed.text.trim().is_empty() {
-                        chapters.push(parsed.text);
+            let decoded_href = href.replace("%20", " ");
+            let candidates = [
+                format!("{opf_dir}{href}"),
+                format!("{opf_dir}{decoded_href}"),
+                href.clone(),
+            ];
+            let mut html = String::new();
+            let mut found = false;
+            for cand in &candidates {
+                if let Ok(mut entry) = archive.by_name(cand) {
+                    if entry.read_to_string(&mut html).is_ok() {
+                        found = true;
+                        break;
                     }
+                }
+            }
+            if found {
+                let parsed = parse_html(&html);
+                if !parsed.text.trim().is_empty() {
+                    let ch_title = parsed
+                        .title
+                        .filter(|t| !t.trim().is_empty() && t.chars().count() <= 90)
+                        .unwrap_or_else(|| infer_chapter_title_from_text(&parsed.text, chapters.len()));
+                    chapters.push((ch_title, parsed.text));
                 }
             }
         }
@@ -1105,10 +1190,26 @@ pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
         return Err("No readable chapters found in EPUB".to_string());
     }
 
-    Ok(ParsedDocument {
+    Ok(ExtractedEpubBook {
         title,
+        author,
+        chapters,
+    })
+}
+
+pub fn parse_epub(bytes: &[u8]) -> Result<ParsedDocument, String> {
+    let epub = parse_epub_chapters(bytes)?;
+    let combined = epub
+        .chapters
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+
+    Ok(ParsedDocument {
+        title: epub.title,
         format: "epub".to_string(),
-        text: chapters.join("\n\n"),
+        text: combined,
         detected_arxiv_id: None,
     })
 }
@@ -1480,15 +1581,27 @@ fn pdf_obj_to_f32(obj: &lopdf::Object) -> Option<f32> {
     }
 }
 
+fn decode_pdf_bytes(bytes: &[u8]) -> String {
+    // Handle UTF-16BE BOM (0xFE 0xFF) commonly used in PDF titles/strings
+    if bytes.len() >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF {
+        let u16s: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    String::from_utf8_lossy(bytes).to_string()
+}
+
 fn extract_pdf_string_bytes(obj: &lopdf::Object) -> String {
     match obj {
-        lopdf::Object::String(bytes, _) => String::from_utf8_lossy(bytes).to_string(),
+        lopdf::Object::String(bytes, _) => decode_pdf_bytes(bytes),
         lopdf::Object::Array(items) => {
             let mut out = String::new();
             for item in items {
                 match item {
                     lopdf::Object::String(bytes, _) => {
-                        out.push_str(&String::from_utf8_lossy(bytes));
+                        out.push_str(&decode_pdf_bytes(bytes));
                     }
                     lopdf::Object::Integer(kern) if *kern < -120 => out.push(' '),
                     lopdf::Object::Real(kern) if *kern < -120.0 => out.push(' '),
@@ -1501,100 +1614,250 @@ fn extract_pdf_string_bytes(obj: &lopdf::Object) -> String {
     }
 }
 
-/// Attempts coordinate-aware two-column PDF extraction via `lopdf`.
-/// Returns `Some(text)` only when dual-column layout is detected and extracted text is cleanly readable.
-fn extract_pdf_two_column_sorted(bytes: &[u8]) -> Option<String> {
-    let doc = lopdf::Document::load_mem(bytes).ok()?;
-    let mut page_texts = Vec::new();
+fn load_lopdf_doc(bytes: &[u8]) -> Option<lopdf::Document> {
+    let mut doc = lopdf::Document::load_mem(bytes).ok()?;
+    if doc.is_encrypted() {
+        let _ = doc.decrypt("");
+    }
+    Some(doc)
+}
+
+fn extract_pdf_info_string(doc: &lopdf::Document, key: &[u8]) -> Option<String> {
+    let info_ref = doc.trailer.get(b"Info").ok()?.as_reference().ok()?;
+    let info_dict = doc.get_dictionary(info_ref).ok()?;
+    let val = info_dict.get(key).ok()?;
+    let s = extract_pdf_string_bytes(val).trim().to_string();
+    if s.is_empty() { None } else { Some(s) }
+}
+
+fn is_readable_text(s: &str, min_chars: usize, min_ratio: f64) -> bool {
+    let mut total = 0usize;
+    let mut readable = 0usize;
+    for c in s.chars() {
+        total += 1;
+        if c.is_alphanumeric() || c.is_whitespace() || c.is_ascii_punctuation() || matches!(c, '“' | '”' | '‘' | '’' | '—' | '–' | '…') {
+            readable += 1;
+        }
+    }
+    total >= min_chars && (readable as f64 / total as f64) >= min_ratio
+}
+
+fn extract_pdf_page_spans(
+    doc: &lopdf::Document,
+    page_id: lopdf::ObjectId,
+) -> Option<(f32, Vec<PositionedSpan>)> {
+    let content_bytes = doc.get_page_content(page_id).ok()?;
+    let content = lopdf::content::Content::decode(&content_bytes).ok()?;
+
+    // Determine page width from MediaBox (fallback 612pt US Letter)
+    let page_width = doc
+        .get_object(page_id)
+        .ok()
+        .and_then(|o| o.as_dict().ok())
+        .and_then(|d| d.get(b"MediaBox").ok())
+        .and_then(|mb| mb.as_array().ok())
+        .and_then(|arr| arr.get(2))
+        .and_then(pdf_obj_to_f32)
+        .unwrap_or(612.0);
+
+    let mut spans = Vec::new();
+    let mut cur_x: f32 = 0.0;
+    let mut cur_y: f32 = 0.0;
+    let mut leading: f32 = 12.0;
+
+    for op in content.operations {
+        match op.operator.as_str() {
+            "BT" => {
+                cur_x = 0.0;
+                cur_y = 0.0;
+            }
+            "TL" if !op.operands.is_empty() => {
+                if let Some(tl) = pdf_obj_to_f32(&op.operands[0]) {
+                    leading = tl;
+                }
+            }
+            "T*" => {
+                cur_y -= leading;
+            }
+            "Tm" if op.operands.len() >= 6 => {
+                if let (Some(tx), Some(ty)) =
+                    (pdf_obj_to_f32(&op.operands[4]), pdf_obj_to_f32(&op.operands[5]))
+                {
+                    cur_x = tx;
+                    cur_y = ty;
+                }
+            }
+            "Td" | "TD" if op.operands.len() >= 2 => {
+                if let (Some(dx), Some(dy)) =
+                    (pdf_obj_to_f32(&op.operands[0]), pdf_obj_to_f32(&op.operands[1]))
+                {
+                    cur_x += dx;
+                    cur_y += dy;
+                    if op.operator == "TD" {
+                        leading = -dy;
+                    }
+                }
+            }
+            "Tj" | "TJ" if !op.operands.is_empty() => {
+                let text = extract_pdf_string_bytes(&op.operands[0]);
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    spans.push(PositionedSpan {
+                        x: cur_x,
+                        y: cur_y,
+                        text: trimmed.to_string(),
+                    });
+                }
+            }
+            "'" if !op.operands.is_empty() => {
+                cur_y -= leading;
+                let text = extract_pdf_string_bytes(&op.operands[0]);
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    spans.push(PositionedSpan {
+                        x: cur_x,
+                        y: cur_y,
+                        text: trimmed.to_string(),
+                    });
+                }
+            }
+            "\"" if op.operands.len() >= 3 => {
+                cur_y -= leading;
+                let text = extract_pdf_string_bytes(&op.operands[2]);
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    spans.push(PositionedSpan {
+                        x: cur_x,
+                        y: cur_y,
+                        text: trimmed.to_string(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Some((page_width, spans))
+}
+
+#[derive(Debug, Clone)]
+pub struct ExtractedPdfBook {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub pages: Vec<String>,
+}
+
+/// Resilient multi-tier per-page PDF extractor built for 500+ page books and academic papers.
+/// 1. Uses coordinate-aware two-column sorting when dual-column layout is detected.
+/// 2. Falls back to panic-safe `pdf_extract` (accurate CMap/Type0 font decoding).
+/// 3. Falls back to per-page `lopdf::Document::extract_text` (never aborts on one broken page).
+/// 4. Final fallback uses decoded single-column content-stream spans from `lopdf`.
+pub fn extract_pdf_pages(bytes: &[u8]) -> Result<ExtractedPdfBook, String> {
+    let lopdf_doc = load_lopdf_doc(bytes);
+    let title = lopdf_doc
+        .as_ref()
+        .and_then(|d| extract_pdf_info_string(d, b"Title"));
+    let author = lopdf_doc
+        .as_ref()
+        .and_then(|d| extract_pdf_info_string(d, b"Author"));
+
+    // Tier 1: inspect spans page-by-page (skipping malformed/image-only pages gracefully)
+    let mut span_pages: Vec<String> = Vec::new();
     let mut any_two_col = false;
-
-    for (_page_num, page_id) in doc.get_pages() {
-        let content_bytes = doc.get_page_content(page_id).ok()?;
-        let content = lopdf::content::Content::decode(&content_bytes).ok()?;
-
-        // Determine page width from MediaBox (fallback 612pt US Letter)
-        let page_width = doc
-            .get_object(page_id)
-            .ok()
-            .and_then(|o| o.as_dict().ok())
-            .and_then(|d| d.get(b"MediaBox").ok())
-            .and_then(|mb| mb.as_array().ok())
-            .and_then(|arr| arr.get(2))
-            .and_then(pdf_obj_to_f32)
-            .unwrap_or(612.0);
-
-        let mut spans = Vec::new();
-        let mut cur_x: f32 = 0.0;
-        let mut cur_y: f32 = 0.0;
-
-        for op in content.operations {
-            match op.operator.as_str() {
-                "BT" => {
-                    cur_x = 0.0;
-                    cur_y = 0.0;
+    if let Some(ref doc) = lopdf_doc {
+        for (_page_num, page_id) in doc.get_pages() {
+            if let Some((page_width, spans)) = extract_pdf_page_spans(doc, page_id) {
+                let (two_col, sorted) = sort_positioned_spans(&spans, page_width);
+                if two_col {
+                    any_two_col = true;
                 }
-                "Tm" if op.operands.len() >= 6 => {
-                    if let (Some(tx), Some(ty)) =
-                        (pdf_obj_to_f32(&op.operands[4]), pdf_obj_to_f32(&op.operands[5]))
-                    {
-                        cur_x = tx;
-                        cur_y = ty;
-                    }
-                }
-                "Td" | "TD" if op.operands.len() >= 2 => {
-                    if let (Some(dx), Some(dy)) =
-                        (pdf_obj_to_f32(&op.operands[0]), pdf_obj_to_f32(&op.operands[1]))
-                    {
-                        cur_x += dx;
-                        cur_y += dy;
-                    }
-                }
-                "Tj" | "TJ" if !op.operands.is_empty() => {
-                    let text = extract_pdf_string_bytes(&op.operands[0]);
-                    let trimmed = text.trim();
-                    if !trimmed.is_empty() {
-                        spans.push(PositionedSpan {
-                            x: cur_x,
-                            y: cur_y,
-                            text: trimmed.to_string(),
-                        });
-                    }
-                }
-                _ => {}
+                span_pages.push(sorted);
+            } else {
+                span_pages.push(String::new());
             }
         }
-
-        let (two_col, sorted) = sort_positioned_spans(&spans, page_width);
-        if two_col {
-            any_two_col = true;
+        if any_two_col {
+            let joined = span_pages.join("\n\n");
+            if is_readable_text(&joined, 80, 0.85) {
+                return Ok(ExtractedPdfBook {
+                    title,
+                    author,
+                    pages: span_pages,
+                });
+            }
         }
-        if !sorted.is_empty() {
-            page_texts.push(sorted);
+    }
+
+    // Tier 2: panic-safe pdf_extract (handles complex CID/ToUnicode CMaps well)
+    let pdf_extract_raw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pdf_extract::extract_text_from_mem(bytes)
+    }))
+    .ok()
+    .and_then(|r| r.ok())
+    .unwrap_or_default();
+
+    if !pdf_extract_raw.trim().is_empty() && is_readable_text(&pdf_extract_raw, 10, 0.70) {
+        let pages: Vec<String> = if pdf_extract_raw.contains('\x0C') {
+            pdf_extract_raw
+                .split('\x0C')
+                .map(|p| p.to_string())
+                .collect()
+        } else {
+            vec![pdf_extract_raw]
+        };
+        return Ok(ExtractedPdfBook {
+            title,
+            author,
+            pages,
+        });
+    }
+
+    // Tier 3: per-page lopdf::Document::extract_text (resilient to individual bad pages/fonts)
+    if let Some(ref doc) = lopdf_doc {
+        let mut lopdf_pages = Vec::new();
+        let mut non_empty = 0usize;
+        for (page_num, _page_id) in doc.get_pages() {
+            let page_text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                doc.extract_text(&[page_num])
+            }))
+            .ok()
+            .and_then(|r| r.ok())
+            .unwrap_or_default();
+            if !page_text.trim().is_empty() {
+                non_empty += 1;
+            }
+            lopdf_pages.push(page_text);
+        }
+        if non_empty > 0 {
+            let joined = lopdf_pages.join("\n\n");
+            if is_readable_text(&joined, 10, 0.65) {
+                return Ok(ExtractedPdfBook {
+                    title,
+                    author,
+                    pages: lopdf_pages,
+                });
+            }
         }
     }
 
-    if !any_two_col || page_texts.is_empty() {
-        return None;
+    // Tier 4: single-column span fallback collected in Tier 1
+    if !span_pages.is_empty() {
+        let joined = span_pages.join("\n\n");
+        if is_readable_text(&joined, 10, 0.70) {
+            return Ok(ExtractedPdfBook {
+                title,
+                author,
+                pages: span_pages,
+            });
+        }
     }
 
-    let joined = page_texts.join("\n\n");
-    let total_chars = joined.chars().count();
-    let readable_chars = joined
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace() || c.is_ascii_punctuation())
-        .count();
-
-    if total_chars >= 80 && (readable_chars as f64 / total_chars as f64) >= 0.85 {
-        Some(joined)
-    } else {
-        None
-    }
+    Err("Failed to extract text from PDF (it may be scanned images or DRM-protected)".to_string())
 }
 
 pub fn parse_pdf(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String> {
-    let raw = extract_pdf_two_column_sorted(bytes).unwrap_or_else(|| {
-        pdf_extract::extract_text_from_mem(bytes).unwrap_or_default()
-    });
+    let extracted = extract_pdf_pages(bytes)?;
+    let raw = extracted.pages.join("\n\n");
     if raw.trim().is_empty() {
         return Err("Failed to extract text from PDF (it may be scanned images)".to_string());
     }
@@ -1604,7 +1867,7 @@ pub fn parse_pdf(filename: &str, bytes: &[u8]) -> Result<ParsedDocument, String>
         return Err("PDF contains no extractable text (it may be scanned images)".to_string());
     }
     Ok(ParsedDocument {
-        title: None,
+        title: extracted.title,
         format: "pdf".to_string(),
         text: denoised,
         detected_arxiv_id,

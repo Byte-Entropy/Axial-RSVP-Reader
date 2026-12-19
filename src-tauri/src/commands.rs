@@ -1,8 +1,9 @@
 use std::sync::Mutex;
 
+use rsvp_core::books::{BookIndex, LibraryCatalog};
 use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
-use rsvp_core::service::{AppService, LoadedHistoryText};
+use rsvp_core::service::{AppService, BookSessionStart, LoadedHistoryText};
 use rsvp_core::session::{SentenceGroup, SessionSnapshot, WordFrame};
 use rsvp_core::storage::{AppConfig, BookmarkEntry, UserPreferences};
 use tauri::State;
@@ -50,6 +51,64 @@ pub fn delete_history_item(
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) -> Result<AppConfig, String> {
     lock_service(&state)?.clear_history()
+}
+
+#[tauri::command]
+pub fn list_books(state: State<'_, AppState>) -> Result<LibraryCatalog, String> {
+    Ok(lock_service(&state)?.list_books())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn get_book_index(state: State<'_, AppState>, book_id: String) -> Result<BookIndex, String> {
+    lock_service(&state)?.get_book_index(&book_id)
+}
+
+#[tauri::command]
+pub async fn import_book(
+    state: State<'_, AppState>,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<BookIndex, String> {
+    let payload = tauri::async_runtime::spawn_blocking(move || {
+        rsvp_core::books::index_book_from_file(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Background book indexing failed: {e}"))??;
+    lock_service(&state)?.commit_indexed_book(payload)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn import_book_b64(
+    state: State<'_, AppState>,
+    filename: String,
+    bytes_b64: String,
+) -> Result<BookIndex, String> {
+    let payload = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = rsvp_core::ingest::decode_base64(&bytes_b64)?;
+        rsvp_core::books::index_book_from_file(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Background book indexing failed: {e}"))??;
+    lock_service(&state)?.commit_indexed_book(payload)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn delete_book(
+    state: State<'_, AppState>,
+    book_id: String,
+) -> Result<LibraryCatalog, String> {
+    lock_service(&state)?.delete_book(&book_id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn open_book_chapter(
+    state: State<'_, AppState>,
+    book_id: String,
+    chapter_index: Option<usize>,
+    start_word_index: Option<usize>,
+    wpm: Option<u32>,
+) -> Result<BookSessionStart, String> {
+    lock_service(&state)?.open_book_chapter(&book_id, chapter_index, start_word_index, wpm)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -142,6 +201,19 @@ pub async fn ingest_file(
     tauri::async_runtime::spawn_blocking(move || rsvp_core::ingest::parse_file(&filename, &bytes))
         .await
         .map_err(|e| format!("Background file parsing failed: {e}"))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn ingest_file_b64(
+    filename: String,
+    bytes_b64: String,
+) -> Result<ParsedDocument, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = rsvp_core::ingest::decode_base64(&bytes_b64)?;
+        rsvp_core::ingest::parse_file(&filename, &bytes)
+    })
+    .await
+    .map_err(|e| format!("Background file parsing failed: {e}"))?
 }
 
 #[tauri::command]

@@ -76,7 +76,44 @@
       </div>
     </header>
 
-    <!-- Settings & Library Screen -->
+    <!-- Home View Switcher (Quick Read <-> Books) -->
+    <nav id="home-view-switcher" class="home-view-switcher" aria-label="Workspace Views">
+      <div class="view-tabs" role="tablist" aria-label="Reading modes">
+        <button
+          id="tab-quick-btn"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="settings-screen"
+          class="view-tab-btn is-active"
+        >
+          Quick Read
+        </button>
+        <button
+          id="tab-books-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="books-screen"
+          class="view-tab-btn"
+        >
+          <span>Books</span>
+          <span id="books-tab-count" class="view-tab-count">0</span>
+        </button>
+      </div>
+      <button
+        id="view-switch-arrow-btn"
+        type="button"
+        class="btn btn-tonal btn-sm view-arrow-btn"
+        title="Switch between Quick Read and Books (Alt+← / Alt+→ or swipe)"
+        aria-label="Switch to Books view"
+      >
+        <span id="view-arrow-label">Books</span>
+        <span id="view-arrow-glyph" aria-hidden="true">→</span>
+      </button>
+    </nav>
+
+    <!-- Settings & Quick Read Screen -->
     <main id="settings-screen" class="screen active" aria-label="Settings and Library">
       <section id="drop-zone-card" class="surface-card">
         <div class="card-header">
@@ -189,6 +226,89 @@
       </section>
     </main>
 
+    <!-- Books & Long Documents Screen -->
+    <main id="books-screen" class="screen" aria-label="Books and Long Documents">
+      <section id="books-drop-zone" class="surface-card books-import-card">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <h2 class="section-label">Books &amp; Long Documents</h2>
+            <span id="books-cache-meta" class="muted">0 books · local chapter cache</span>
+          </div>
+          <div class="input-actions">
+            <label class="btn btn-primary btn-sm file-btn">
+              Import Book
+              <input
+                id="book-file-input"
+                type="file"
+                accept=".epub,.pdf,.mobi,.azw,.azw3,.txt,.md,.markdown,.docx,.rtf,.html,.htm,.tex"
+                hidden
+              />
+            </label>
+          </div>
+        </div>
+        <p class="muted">
+          Built for 500+ page books and dense manuscripts. Files are indexed once into chapter chunks on disk and lazy-loaded with RAM prefetch so opening and turning chapters stays instant.
+        </p>
+        <div id="book-indexing-banner" class="indexing-banner hidden" role="status" aria-live="polite">
+          <div class="indexing-row">
+            <span id="book-indexing-text" class="indexing-text">Indexing book into cached chapters…</span>
+            <span class="badge">INDEXING</span>
+          </div>
+          <div class="indexing-track" aria-hidden="true">
+            <div class="indexing-bar"></div>
+          </div>
+        </div>
+        <div id="books-error" class="error-banner hidden" role="alert"></div>
+        <div class="book-filter-row">
+          <input
+            id="book-search-input"
+            type="text"
+            class="source-input"
+            placeholder="Filter books by title, author, or format..."
+            aria-label="Filter indexed books"
+          />
+        </div>
+      </section>
+
+      <section id="book-detail-card" class="surface-card book-detail-card hidden" aria-label="Indexed Book Chapters">
+        <div class="card-header">
+          <div class="book-detail-heading">
+            <div class="book-title-row">
+              <h3 id="book-detail-title" class="book-detail-title">Book Title</h3>
+              <span id="book-detail-format" class="format-tag">PDF</span>
+            </div>
+            <span id="book-detail-meta" class="muted">0 chapters · 0 words</span>
+          </div>
+          <button id="book-detail-close-btn" type="button" class="btn btn-ghost btn-sm">Close</button>
+        </div>
+        <div class="book-detail-actions">
+          <button id="book-detail-continue-btn" type="button" class="btn btn-primary btn-sm">Continue Reading</button>
+          <input
+            id="chapter-search-input"
+            type="text"
+            class="source-input chapter-search-input"
+            placeholder="Jump to chapter or page..."
+            aria-label="Filter chapters"
+          />
+          <button id="book-detail-delete-btn" type="button" class="btn btn-danger btn-sm">Delete Cache</button>
+        </div>
+        <ul id="book-chapters-list" class="chapter-list" aria-live="polite"></ul>
+      </section>
+
+      <section id="books-shelf-card" class="surface-card books-shelf-card">
+        <div class="card-header">
+          <div class="chart-title-group">
+            <h2 class="section-label">Library Shelf</h2>
+            <span id="books-shelf-count" class="muted">0 indexed</span>
+          </div>
+        </div>
+        <ul id="books-list" class="books-list" aria-live="polite"></ul>
+        <p id="books-empty" class="empty-state">
+          No books indexed yet. Tap <strong>Import Book</strong> or drag &amp; drop an .epub, .pdf, .mobi, .docx, or .txt file here.
+        </p>
+      </section>
+    </main>
+
     <!-- Reader Screen -->
     <main id="reader-screen" class="screen" data-state="idle" aria-label="RSVP Reader">
       <section id="outline-card" class="surface-card outline-card panel-hidden" data-panel-id="outline">
@@ -210,6 +330,18 @@
       </section>
 
       <section class="surface-card reader-stage" data-panel-id="stage">
+        <div id="book-reader-bar" class="book-reader-bar hidden" aria-label="Book chapter controls">
+          <div class="book-reader-info">
+            <span id="book-reader-chapter-badge" class="badge">CH 1 / 1</span>
+            <span id="book-reader-title" class="book-reader-title">Book Title</span>
+            <span id="book-reader-overall" class="book-reader-overall">0% book</span>
+          </div>
+          <div class="book-reader-nav">
+            <button id="book-prev-ch-btn" type="button" class="btn btn-ghost btn-sm" title="Previous chapter (Alt+[)">← Ch</button>
+            <button id="book-chapters-modal-btn" type="button" class="btn btn-tonal btn-sm" title="Open chapter index (G)">Chapters</button>
+            <button id="book-next-ch-btn" type="button" class="btn btn-ghost btn-sm" title="Next chapter (Alt+])">Ch →</button>
+          </div>
+        </div>
         <div class="progress-meta">
           <span id="progress-label" class="progress-text">0 / 0 (0%)</span>
           <span id="live-wpm-badge" class="badge">260 WPM</span>
@@ -286,7 +418,7 @@
             <pre id="quarantine-body" class="quarantine-body"></pre>
           </div>
           <div id="summary-card" class="summary-card hidden" role="region" aria-label="Session completion summary">
-            <div class="summary-title">Session Complete</div>
+            <div id="summary-title" class="summary-title">Session Complete</div>
             <div class="summary-stats-grid">
               <div class="stat-box">
                 <span id="stat-words" class="stat-value">0</span>
@@ -302,6 +434,7 @@
               </div>
             </div>
             <div class="summary-actions">
+              <button id="summary-next-chapter-btn" type="button" class="btn btn-primary btn-sm hidden">Next Chapter →</button>
               <button id="summary-restart-btn" type="button" class="btn btn-primary btn-sm">Restart</button>
               <button id="summary-library-btn" type="button" class="btn btn-tonal btn-sm">Back to Library</button>
             </div>
@@ -516,7 +649,7 @@
             <button id="shortcuts-close-btn" type="button" class="btn btn-ghost btn-sm">Close</button>
           </div>
         </div>
-        <p class="muted">Tap <strong>Quick Tour</strong> for a 15-second spotlight walkthrough of Axial. On touch devices, tap the word stage to pause/resume and swipe left/right to step words.</p>
+        <p class="muted">Tap <strong>Quick Tour</strong> for a spotlight walkthrough of Axial. On Home, tap the <strong>Books →</strong> arrow or swipe left/right to switch between Quick Read and the cached Books shelf. In the reader, tap the stage to pause/resume and swipe left/right to step words.</p>
         <div class="shortcuts-grid">
           <div class="shortcut-group">
             <span class="shortcut-group-title">Playback</span>
@@ -532,8 +665,14 @@
             <div class="shortcut-item"><kbd>{</kbd> / <kbd>}</kbd><span>Prev / Next paragraph (« / »)</span></div>
           </div>
           <div class="shortcut-group">
+            <span class="shortcut-group-title">Views &amp; Books</span>
+            <div class="shortcut-item"><kbd>Alt+←</kbd> / <kbd>→</kbd><span>Quick Read ↔ Books</span></div>
+            <div class="shortcut-item"><kbd>Alt+[</kbd> / <kbd>]</kbd><span>Prev / Next book chapter</span></div>
+            <div class="shortcut-item"><kbd>Swipe</kbd><span>Switch Home views (touch)</span></div>
+          </div>
+          <div class="shortcut-group">
             <span class="shortcut-group-title">Study &amp; Tools</span>
-            <div class="shortcut-item"><kbd>G</kbd><span>Section Outline</span></div>
+            <div class="shortcut-item"><kbd>G</kbd><span>Section / Chapter Outline</span></div>
             <div class="shortcut-item"><kbd>B</kbd><span>Bookmark current quote</span></div>
             <div class="shortcut-item"><kbd>?</kbd><span>Toggle this cheat sheet</span></div>
           </div>
@@ -550,7 +689,7 @@
     <div id="tour-spotlight" class="tour-spotlight" aria-hidden="true"></div>
     <div id="tour-card" class="surface-card tour-card">
       <div class="card-header">
-        <span id="tour-step-badge" class="badge">01 / 05</span>
+        <span id="tour-step-badge" class="badge">01 / 06</span>
         <button id="tour-skip-btn" type="button" class="btn btn-ghost btn-sm">Skip</button>
       </div>
       <h3 id="tour-title" class="tour-title"></h3>

@@ -2,7 +2,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::ingest::{parse_file, ParsedDocument};
+use crate::books::{
+    index_book_from_file, ActiveBookContext, BookIndex, BookStore, IndexedBookPayload,
+    LibraryCatalog,
+};
+use crate::ingest::{decode_base64, parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
 use crate::remote::{fetch_source, RemoteResult};
 use crate::scientific::ScientificConfig;
@@ -15,15 +19,30 @@ pub struct LoadedHistoryText {
     pub text: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookSessionStart {
+    pub snapshot: SessionSnapshot,
+    pub book: ActiveBookContext,
+}
+
+#[derive(Debug, Clone)]
+struct ActiveBookState {
+    book_id: String,
+    chapter_index: usize,
+}
+
 /// Unified application service shared by `src-tauri` commands and `rsvp_ipc_bridge`.
 pub struct AppService {
     storage: Storage,
+    books: BookStore,
     session: ReaderSession,
+    active_book: Option<ActiveBookState>,
 }
 
 impl AppService {
     pub fn new(data_dir: PathBuf) -> Self {
-        let storage = Storage::new(data_dir);
+        let storage = Storage::new(data_dir.clone());
+        let books = BookStore::new(data_dir);
         let mut session = ReaderSession::new();
         let cfg = storage.load_config();
         session.configure(
@@ -44,7 +63,41 @@ impl AppService {
         session.set_countdown_seconds(cfg.preferences.countdown_seconds);
         session.set_resume_countdown(cfg.preferences.resume_countdown_enabled);
         session.set_show_media_cards(cfg.preferences.show_media_cards);
-        Self { storage, session }
+        Self {
+            storage,
+            books,
+            session,
+            active_book: None,
+        }
+    }
+
+    fn persist_active_progress(&self) {
+        if let Some(ref ab) = self.active_book {
+            let _ = self.books.update_progress(
+                &ab.book_id,
+                ab.chapter_index,
+                self.session.index(),
+                self.session.target_wpm(),
+            );
+        } else if !self.session.raw_text().is_empty() {
+            let _ = self.storage.save_to_history(
+                self.session.raw_text(),
+                self.session.target_wpm(),
+                self.session.index(),
+            );
+        }
+    }
+
+    fn active_doc_id(&self) -> Option<String> {
+        if let Some(ref ab) = self.active_book {
+            return Some(format!("book:{}:ch:{}", ab.book_id, ab.chapter_index));
+        }
+        let raw = self.session.raw_text();
+        if raw.trim().is_empty() {
+            None
+        } else {
+            Some(Storage::hash_text(raw))
+        }
     }
 
     pub fn load_config(&self) -> AppConfig {
@@ -89,17 +142,115 @@ impl AppService {
         self.storage.clear_history()
     }
 
+    pub fn list_books(&self) -> LibraryCatalog {
+        self.books.list_catalog()
+    }
+
+    pub fn get_book_index(&self, book_id: &str) -> Result<BookIndex, String> {
+        self.books.get_book_index(book_id)
+    }
+
+    pub fn commit_indexed_book(&mut self, payload: IndexedBookPayload) -> Result<BookIndex, String> {
+        let default_wpm = self.storage.load_config().preferences.wpm;
+        self.books.store_indexed_book(payload, default_wpm)
+    }
+
+    pub fn import_book(&mut self, filename: &str, bytes: &[u8]) -> Result<BookIndex, String> {
+        let payload = index_book_from_file(filename, bytes)?;
+        self.commit_indexed_book(payload)
+    }
+
+    pub fn import_book_b64(
+        &mut self,
+        filename: &str,
+        bytes_b64: &str,
+    ) -> Result<BookIndex, String> {
+        let bytes = decode_base64(bytes_b64)?;
+        self.import_book(filename, &bytes)
+    }
+
+    pub fn delete_book(&mut self, book_id: &str) -> Result<LibraryCatalog, String> {
+        if self
+            .active_book
+            .as_ref()
+            .is_some_and(|ab| ab.book_id == book_id)
+        {
+            self.active_book = None;
+        }
+        self.books.delete_book(book_id)
+    }
+
+    pub fn open_book_chapter(
+        &mut self,
+        book_id: &str,
+        chapter_index: Option<usize>,
+        start_word_index: Option<usize>,
+        wpm_override: Option<u32>,
+    ) -> Result<BookSessionStart, String> {
+        let index = self.books.get_book_index(book_id)?;
+        if index.chapters.is_empty() {
+            return Err("Book contains no indexed chapters".to_string());
+        }
+        let target_chapter = chapter_index
+            .unwrap_or(index.summary.current_chapter)
+            .min(index.chapters.len() - 1);
+        let resume_word = match start_word_index {
+            Some(idx) => idx,
+            None if target_chapter == index.summary.current_chapter => {
+                index.summary.current_word_index
+            }
+            None => 0,
+        };
+        let target_wpm = wpm_override.unwrap_or(index.summary.wpm);
+
+        let chapter_text =
+            self.books
+                .load_chapter_text(book_id, target_chapter, index.chapters.len())?;
+
+        let snap = self.session.start(&chapter_text, target_wpm, resume_word)?;
+        self.active_book = Some(ActiveBookState {
+            book_id: book_id.to_string(),
+            chapter_index: target_chapter,
+        });
+
+        let _ = self.books.update_progress(
+            book_id,
+            target_chapter,
+            self.session.index(),
+            self.session.target_wpm(),
+        );
+
+        let ch_meta = &index.chapters[target_chapter];
+        let ctx = ActiveBookContext {
+            book_id: index.summary.id,
+            book_title: index.summary.title,
+            chapter_index: target_chapter,
+            chapter_title: ch_meta.title.clone(),
+            total_chapters: index.chapters.len(),
+            chapter_word_count: ch_meta.word_count,
+            chapter_start_word_global: ch_meta.start_word_global,
+            book_total_words: index.summary.total_words,
+            has_prev_chapter: target_chapter > 0,
+            has_next_chapter: target_chapter + 1 < index.chapters.len(),
+            chapters: index.chapters,
+        };
+
+        Ok(BookSessionStart {
+            snapshot: snap,
+            book: ctx,
+        })
+    }
+
     pub fn start_session(
         &mut self,
         text: &str,
         wpm: u32,
         start_index: Option<usize>,
     ) -> Result<SessionSnapshot, String> {
+        self.active_book = None;
         let resume_idx = start_index.unwrap_or_else(|| self.storage.find_resume_index(text));
         let snap = self.session.start(text, wpm, resume_idx)?;
-        let _ = self
-            .storage
-            .save_to_history(self.session.raw_text(), self.session.target_wpm(), self.session.index());
+        self.persist_active_progress();
         Ok(snap)
     }
 
@@ -109,25 +260,15 @@ impl AppService {
 
     pub fn next_word(&mut self) -> Option<WordFrame> {
         let frame = self.session.next_word();
-        if frame.is_none() && !self.session.raw_text().is_empty() {
-            let _ = self.storage.save_to_history(
-                self.session.raw_text(),
-                self.session.target_wpm(),
-                self.session.index(),
-            );
+        if frame.is_none() {
+            self.persist_active_progress();
         }
         frame
     }
 
     pub fn pause_session(&mut self) -> SessionSnapshot {
         let snap = self.session.pause();
-        if !self.session.raw_text().is_empty() {
-            let _ = self.storage.save_to_history(
-                self.session.raw_text(),
-                self.session.target_wpm(),
-                self.session.index(),
-            );
-        }
+        self.persist_active_progress();
         snap
     }
 
@@ -136,13 +277,8 @@ impl AppService {
     }
 
     pub fn stop_session(&mut self) -> SessionSnapshot {
-        if !self.session.raw_text().is_empty() {
-            let _ = self.storage.save_to_history(
-                self.session.raw_text(),
-                self.session.target_wpm(),
-                self.session.index(),
-            );
-        }
+        self.persist_active_progress();
+        self.active_book = None;
         self.session.stop()
     }
 
@@ -167,7 +303,11 @@ impl AppService {
     }
 
     pub fn jump_to_index(&mut self, index: usize) -> SessionSnapshot {
-        self.session.jump_to_index(index)
+        let snap = self.session.jump_to_index(index);
+        if self.active_book.is_some() {
+            self.persist_active_progress();
+        }
+        snap
     }
 
     pub fn get_snapshot(&self) -> SessionSnapshot {
@@ -182,16 +322,23 @@ impl AppService {
         parse_file(filename, bytes)
     }
 
+    pub fn ingest_file_b64(
+        &self,
+        filename: &str,
+        bytes_b64: &str,
+    ) -> Result<ParsedDocument, String> {
+        let bytes = decode_base64(bytes_b64)?;
+        parse_file(filename, &bytes)
+    }
+
     pub fn fetch_source(&self, input: &str) -> Result<RemoteResult, String> {
         fetch_source(input)
     }
 
     pub fn bookmark_current(&self) -> Result<Vec<BookmarkEntry>, String> {
-        let raw = self.session.raw_text();
-        if raw.trim().is_empty() {
+        let Some(doc_id) = self.active_doc_id() else {
             return Err("No active document to bookmark".to_string());
-        }
-        let doc_id = Storage::hash_text(raw);
+        };
         let snap = self.session.snapshot();
         let sentence = snap
             .current_sentence
@@ -202,16 +349,16 @@ impl AppService {
     }
 
     pub fn get_bookmarks(&self) -> Vec<BookmarkEntry> {
-        let raw = self.session.raw_text();
-        if raw.trim().is_empty() {
+        let Some(doc_id) = self.active_doc_id() else {
             return Vec::new();
-        }
-        let doc_id = Storage::hash_text(raw);
+        };
         self.storage.get_bookmarks(&doc_id)
     }
 
     pub fn delete_bookmark(&self, id: &str) -> Result<Vec<BookmarkEntry>, String> {
-        let doc_id = Storage::hash_text(self.session.raw_text());
+        let Some(doc_id) = self.active_doc_id() else {
+            return Ok(Vec::new());
+        };
         self.storage.delete_bookmark(&doc_id, id)
     }
 }

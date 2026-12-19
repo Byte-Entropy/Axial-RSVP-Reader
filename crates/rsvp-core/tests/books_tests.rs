@@ -1,0 +1,212 @@
+use std::io::{Cursor, Write};
+
+use rsvp_core::ingest::decode_base64;
+use rsvp_core::service::AppService;
+use rsvp_core::session::ReaderSession;
+use tempfile::TempDir;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+fn build_test_epub(title: &str, author: &str, chapters: &[(&str, &str)]) -> Vec<u8> {
+    let mut buf = Cursor::new(Vec::new());
+    {
+        let mut zip = ZipWriter::new(&mut buf);
+        let opts = SimpleFileOptions::default();
+
+        zip.start_file("META-INF/container.xml", opts).unwrap();
+        zip.write_all(
+            br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+        )
+        .unwrap();
+
+        let mut manifest_items = String::new();
+        let mut spine_items = String::new();
+        for i in 0..chapters.len() {
+            manifest_items.push_str(&format!(
+                r#"<item id="ch{i}" href="ch{i}.xhtml" media-type="application/xhtml+xml"/>"#
+            ));
+            spine_items.push_str(&format!(r#"<itemref idref="ch{i}"/>"#));
+        }
+
+        let opf = format!(
+            r#"<package>
+              <metadata>
+                <dc:title>{title}</dc:title>
+                <dc:creator>{author}</dc:creator>
+              </metadata>
+              <manifest>{manifest_items}</manifest>
+              <spine>{spine_items}</spine>
+            </package>"#
+        );
+        zip.start_file("OEBPS/content.opf", opts).unwrap();
+        zip.write_all(opf.as_bytes()).unwrap();
+
+        for (i, (ch_title, ch_body)) in chapters.iter().enumerate() {
+            zip.start_file(format!("OEBPS/ch{i}.xhtml"), opts).unwrap();
+            let xhtml = format!(
+                "<html><head><title>{ch_title}</title></head><body><h1>{ch_title}</h1><p>{ch_body}</p></body></html>"
+            );
+            zip.write_all(xhtml.as_bytes()).unwrap();
+        }
+
+        zip.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[test]
+fn base64_decoder_roundtrips_arbitrary_binary_payloads() {
+    let payload: Vec<u8> = (0u8..=255).collect();
+    let encoded = encode_base64(&payload);
+    let decoded = decode_base64(&encoded).unwrap();
+    assert_eq!(decoded, payload);
+}
+
+#[test]
+fn epub_book_imports_into_chapter_disk_cache_and_resumes_progress() {
+    let dir = TempDir::new().unwrap();
+    let mut service = AppService::new(dir.path().to_path_buf());
+    let mut prefs = service.load_config().preferences;
+    prefs.countdown_seconds = 0;
+    service.save_preferences(prefs).unwrap();
+
+    let epub_bytes = build_test_epub(
+        "The Hitchhiker's Guide to the Galaxy",
+        "Douglas Adams",
+        &[
+            ("Chapter 1", "Far out in the uncharted backwaters of the unfashionable end of the western spiral arm."),
+            ("Chapter 2", "Ford Prefect knew where his towel was at every single moment in space."),
+            ("Chapter 3", "The ships hung in the sky in much the same way that bricks do not."),
+        ],
+    );
+
+    let indexed = service
+        .import_book_b64("thhgttg.epub", &encode_base64(&epub_bytes))
+        .unwrap();
+
+    assert_eq!(indexed.summary.title, "The Hitchhiker's Guide to the Galaxy");
+    assert_eq!(indexed.summary.author.as_deref(), Some("Douglas Adams"));
+    assert_eq!(indexed.summary.format, "epub");
+    assert_eq!(indexed.chapters.len(), 3);
+    assert_eq!(indexed.chapters[0].title, "Chapter 1");
+    assert_eq!(indexed.chapters[1].title, "Chapter 2");
+
+    // Verify catalog lists the book without loading chapter bodies
+    let catalog = service.list_books();
+    assert_eq!(catalog.total_books, 1);
+    assert!(catalog.cached_chapters_in_ram >= 1);
+
+    // Open Chapter 1 and read a few words, then pause -> progress persists
+    let started = service
+        .open_book_chapter(&indexed.summary.id, Some(0), Some(0), Some(420))
+        .unwrap();
+    assert_eq!(started.book.chapter_index, 0);
+    assert!(started.book.has_next_chapter);
+    assert!(!started.book.has_prev_chapter);
+
+    for _ in 0..4 {
+        assert!(service.next_word().is_some());
+    }
+    service.pause_session();
+
+    // Opening Chapter 2 warms RAM cache and updates chapter index
+    let ch2 = service
+        .open_book_chapter(&indexed.summary.id, Some(1), Some(0), None)
+        .unwrap();
+    assert_eq!(ch2.book.chapter_index, 1);
+    assert!(ch2.book.has_prev_chapter);
+    assert!(ch2.book.has_next_chapter);
+
+    for _ in 0..3 {
+        assert!(service.next_word().is_some());
+    }
+    service.stop_session();
+
+    // Restarting AppService reloads exact saved chapter + word progress from disk index
+    let mut service2 = AppService::new(dir.path().to_path_buf());
+    let reloaded = service2.get_book_index(&indexed.summary.id).unwrap();
+    assert_eq!(reloaded.summary.current_chapter, 1);
+    assert_eq!(reloaded.summary.current_word_index, 3);
+    assert_eq!(reloaded.summary.wpm, 420);
+
+    // Deleting the book removes it from catalog and clears disk cache
+    let after_del = service2.delete_book(&indexed.summary.id).unwrap();
+    assert_eq!(after_del.total_books, 0);
+    assert!(service2.get_book_index(&indexed.summary.id).is_err());
+}
+
+#[test]
+fn massive_unheaded_text_book_auto_segments_into_fast_cached_chunks() {
+    let dir = TempDir::new().unwrap();
+    let mut service = AppService::new(dir.path().to_path_buf());
+
+    // Simulate a long ~10,000-word manuscript with no explicit chapter headings
+    let para = "The Babel fish is small, yellow, leech-like, and probably the oddest thing in the Universe. ";
+    let mut full = String::new();
+    for i in 0..140 {
+        for _ in 0..5 {
+            full.push_str(para);
+        }
+        full.push_str(&format!("Paragraph {i}.\n\n"));
+    }
+
+    let indexed = service.import_book("giant_novel.txt", full.as_bytes()).unwrap();
+    assert!(
+        indexed.chapters.len() >= 3,
+        "expected long document to segment into multiple cached chunks, got {}",
+        indexed.chapters.len()
+    );
+    assert_eq!(indexed.summary.title, "giant novel");
+
+    // Re-importing the exact same bytes deduplicates cleanly
+    let reimported = service.import_book("giant_novel.txt", full.as_bytes()).unwrap();
+    assert_eq!(reimported.summary.id, indexed.summary.id);
+    assert_eq!(service.list_books().total_books, 1);
+}
+
+#[test]
+fn indexed_session_sentence_and_paragraph_navigation_handles_long_chapters_accurately() {
+    let mut text = String::new();
+    for p in 0..80 {
+        text.push_str(&format!(
+            "Paragraph {p} first sentence ends here. Second sentence of paragraph {p} finishes now.\n\n"
+        ));
+    }
+
+    let mut session = ReaderSession::new();
+    session.set_countdown_seconds(0);
+    let snap = session.start(&text, 400, 0).unwrap();
+    assert!(snap.total > 800);
+
+    let s1 = session.step_sentence(1);
+    assert_eq!(s1.current_sentence_idx, 1);
+    let p1 = session.step_paragraph(1);
+    assert!(p1.current_sentence.as_deref().unwrap_or("").contains("Paragraph 1"));
+
+    let range = session.get_sentence_range(0, 4);
+    assert_eq!(range.len(), 5);
+}

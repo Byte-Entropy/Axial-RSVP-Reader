@@ -1,5 +1,6 @@
 //! Pure-Rust RSVP speed reading engine, ORP anchoring, pacing math, and atomic storage.
 
+pub mod books;
 pub mod ingest;
 pub mod math;
 pub mod orp;

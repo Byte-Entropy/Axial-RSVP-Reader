@@ -503,3 +503,94 @@ test("E2E: reorderable reader panel layout, TOC outline (G), and quote bookmarki
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: Books view switcher (arrow, Alt+Arrow, swipe), cached chapter reading, Help & Tour", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "rsvp-e2e-books-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    const settingsScreen = doc.getElementById("settings-screen");
+    const booksScreen = doc.getElementById("books-screen");
+    const readerScreen = doc.getElementById("reader-screen");
+    const arrowBtn = doc.getElementById("view-switch-arrow-btn");
+
+    // 1. Starts on Quick Read; clicking directional arrow switches cleanly to Books
+    assert.ok(settingsScreen.classList.contains("active"));
+    assert.ok(!booksScreen.classList.contains("active"));
+    arrowBtn.click();
+    assert.ok(booksScreen.classList.contains("active"));
+    assert.ok(!settingsScreen.classList.contains("active"));
+    assert.equal(doc.getElementById("view-arrow-glyph").textContent, "←");
+
+    // Alt+ArrowLeft switches back to Quick Read; Alt+ArrowRight returns to Books
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { code: "ArrowLeft", altKey: true, bubbles: true }));
+    assert.ok(settingsScreen.classList.contains("active"));
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { code: "ArrowRight", altKey: true, bubbles: true }));
+    assert.ok(booksScreen.classList.contains("active"));
+
+    // 2. Import a multi-chapter book via base64 bridge and refresh shelf
+    const bookText =
+      "Chapter 1\nDon't Panic is written in large friendly letters.\n\nChapter 2\nAlways know where your towel is kept.";
+    const indexed = await bridge.invoke("import_book_b64", {
+      filename: "hitchhikers_guide.txt",
+      bytes_b64: Buffer.from(bookText, "utf-8").toString("base64"),
+    });
+    assert.equal(indexed.chapters.length, 2);
+
+    // Switch Quick Read -> Books triggers catalog refresh and displays the book card
+    doc.getElementById("tab-quick-btn").click();
+    doc.getElementById("tab-books-btn").click();
+    await waitFor(() => doc.querySelectorAll("#books-list .book-card").length === 1);
+    assert.equal(doc.getElementById("books-tab-count").textContent, "1");
+
+    // Open Chapter Inspector and verify both chapters appear
+    doc.querySelector("#books-list .book-chapters-btn").click();
+    await waitFor(() => !doc.getElementById("book-detail-card").classList.contains("hidden"));
+    assert.equal(doc.querySelectorAll("#book-chapters-list .chapter-item-btn").length, 2);
+
+    // Set 0s countdown and launch Chapter 1 directly from the chapter list
+    doc.getElementById("countdown-select").value = "0";
+    doc.querySelectorAll("#book-chapters-list .chapter-item-btn")[0].click();
+    await waitFor(() => readerScreen.classList.contains("active"));
+    assert.ok(doc.getElementById("home-view-switcher").classList.contains("hidden"));
+    assert.ok(!doc.getElementById("book-reader-bar").classList.contains("hidden"));
+    assert.equal(doc.getElementById("book-reader-chapter-badge").textContent, "CH 1 / 2");
+
+    // Jump to Next Chapter via reader book bar button
+    doc.getElementById("book-next-ch-btn").click();
+    await waitFor(() => doc.getElementById("book-reader-chapter-badge").textContent === "CH 2 / 2");
+
+    // Stop returns directly to the Books shelf (not Quick Read) with updated chapter progress
+    doc.getElementById("stop-btn").click();
+    await waitFor(() => booksScreen.classList.contains("active"));
+    assert.ok(!doc.getElementById("home-view-switcher").classList.contains("hidden"));
+
+    // 3. Help modal documents Books view & chapter shortcuts, and Quick Tour includes Books step
+    doc.getElementById("shortcuts-btn").click();
+    const shortcutsText = doc.getElementById("shortcuts-modal").textContent;
+    assert.ok(shortcutsText.includes("Quick Read ↔ Books"));
+    assert.ok(shortcutsText.includes("Prev / Next book chapter"));
+
+    doc.getElementById("start-tour-btn").click();
+    assert.ok(!doc.getElementById("tour-overlay").classList.contains("hidden"));
+    doc.getElementById("tour-next-btn").click();
+    assert.equal(doc.getElementById("tour-title").textContent, "Books & Long Documents");
+    doc.getElementById("tour-skip-btn").click();
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
