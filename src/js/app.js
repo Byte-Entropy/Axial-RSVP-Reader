@@ -4,6 +4,7 @@ import { createTimerGuard, formatProgress, sanitizeWpm } from "./reader.js";
 
 export function initApp(doc = document, win = window, options = {}) {
   const countdownIntervalMs = options.countdownIntervalMs ?? 1000;
+  const autoRollDelayMs = options.autoRollDelayMs ?? 2000;
   const timerGuard = createTimerGuard(
     options.setTimeout ?? win.setTimeout.bind(win),
     options.clearTimeout ?? win.clearTimeout.bind(win)
@@ -96,6 +97,9 @@ export function initApp(doc = document, win = window, options = {}) {
     toggleResumeCountdown: doc.getElementById("toggle-resume-countdown"),
     toggleTheatreMode: doc.getElementById("toggle-theatre-mode"),
     toggleMediaCards: doc.getElementById("toggle-media-cards"),
+    toggleEdgeTap: doc.getElementById("toggle-edge-tap"),
+    toggleAutoRoll: doc.getElementById("toggle-auto-roll"),
+    toggleAdaptiveCruise: doc.getElementById("toggle-adaptive-cruise"),
     layoutOrderList: doc.getElementById("layout-order-list"),
     resetLayoutBtn: doc.getElementById("reset-layout-btn"),
     historyList: doc.getElementById("history-list"),
@@ -125,6 +129,9 @@ export function initApp(doc = document, win = window, options = {}) {
     statWords: doc.getElementById("stat-words"),
     statAvgWpm: doc.getElementById("stat-avg-wpm"),
     statElapsed: doc.getElementById("stat-elapsed"),
+    summaryAutorollRow: doc.getElementById("summary-autoroll-row"),
+    summaryAutorollText: doc.getElementById("summary-autoroll-text"),
+    summaryAutorollCancelBtn: doc.getElementById("summary-autoroll-cancel-btn"),
     summaryNextChapterBtn: doc.getElementById("summary-next-chapter-btn"),
     summaryRestartBtn: doc.getElementById("summary-restart-btn"),
     summaryLibraryBtn: doc.getElementById("summary-library-btn"),
@@ -197,6 +204,10 @@ export function initApp(doc = document, win = window, options = {}) {
   let lastDisplayedWordIndex = 0;
   let batchPrefetchSupported = true;
   const PREFETCH_BATCH_SIZE = 16;
+  let autoRollTimer = null;
+  let isBraking = false;
+  let preBrakeWpm = null;
+  let touchBrakeTimer = null;
   let currentSectionPath = null;
   let currentToc = [];
   let currentBookmarks = [];
@@ -1462,6 +1473,12 @@ export function initApp(doc = document, win = window, options = {}) {
   async function openBookChapter(bookId, chapterIndex = null, startWordIndex = null) {
     try {
       showBooksError("");
+      cancelChapterAutoRoll();
+      if (isBraking) {
+        isBraking = false;
+        preBrakeWpm = null;
+        els.liveWpmBadge?.classList.remove("is-braking");
+      }
       await flushPrefetchQueue(false);
       await persistPreferences();
       const token = timerGuard.nextToken();
@@ -1673,8 +1690,17 @@ export function initApp(doc = document, win = window, options = {}) {
     els.quarantineCard.classList.remove("hidden");
   }
 
+  function cancelChapterAutoRoll() {
+    if (autoRollTimer !== null) {
+      win.clearTimeout(autoRollTimer);
+      autoRollTimer = null;
+    }
+    els.summaryAutorollRow?.classList.add("hidden");
+  }
+
   function showSummaryCard(stats) {
     if (!els.summaryCard) return;
+    cancelChapterAutoRoll();
     if (els.quarantineCard) els.quarantineCard.classList.add("hidden");
     els.wordDisplay.classList.add("hidden");
     if (els.statWords) els.statWords.textContent = String(stats?.words_read ?? 0);
@@ -1695,6 +1721,30 @@ export function initApp(doc = document, win = window, options = {}) {
         els.summaryRestartBtn.classList.toggle("btn-tonal", activeBookContext.has_next_chapter);
       }
       if (els.summaryLibraryBtn) els.summaryLibraryBtn.textContent = "Back to Books";
+
+      const shouldAutoRoll =
+        activeBookContext.has_next_chapter && Boolean(els.toggleAutoRoll?.checked ?? true);
+      if (shouldAutoRoll && autoRollDelayMs > 0) {
+        const nextBookId = activeBookContext.book_id;
+        const nextChIdx = activeBookContext.chapter_index + 1;
+        const secs = Math.max(1, Math.round(autoRollDelayMs / 1000));
+        if (els.summaryAutorollText) {
+          els.summaryAutorollText.textContent = `Auto-rolling to Chapter ${nextChIdx + 1} in ${secs}s…`;
+        }
+        els.summaryAutorollRow?.classList.remove("hidden");
+        autoRollTimer = win.setTimeout(() => {
+          autoRollTimer = null;
+          els.summaryAutorollRow?.classList.add("hidden");
+          if (
+            currentStateKind === "finished" &&
+            activeBookContext &&
+            activeBookContext.book_id === nextBookId &&
+            activeBookContext.chapter_index + 1 === nextChIdx
+          ) {
+            void openBookChapter(nextBookId, nextChIdx, 0);
+          }
+        }, autoRollDelayMs);
+      }
     } else {
       if (els.summaryTitle) els.summaryTitle.textContent = "Session Complete";
       els.summaryNextChapterBtn?.classList.add("hidden");
@@ -1969,6 +2019,9 @@ export function initApp(doc = document, win = window, options = {}) {
       resume_countdown_enabled: Boolean(els.toggleResumeCountdown?.checked ?? false),
       theatre_mode_enabled: Boolean(els.toggleTheatreMode?.checked ?? true),
       show_media_cards: Boolean(els.toggleMediaCards?.checked ?? true),
+      edge_tap_zones_enabled: Boolean(els.toggleEdgeTap?.checked ?? true),
+      auto_roll_chapters_enabled: Boolean(els.toggleAutoRoll?.checked ?? true),
+      adaptive_cruise_enabled: Boolean(els.toggleAdaptiveCruise?.checked ?? false),
       has_seen_tour: hasSeenTour,
       standard_wpm: standardWpm,
       scientific_wpm: scientificWpm,
@@ -2015,6 +2068,15 @@ export function initApp(doc = document, win = window, options = {}) {
     }
     if (els.toggleMediaCards) {
       els.toggleMediaCards.checked = Boolean(prefs.show_media_cards ?? true);
+    }
+    if (els.toggleEdgeTap) {
+      els.toggleEdgeTap.checked = Boolean(prefs.edge_tap_zones_enabled ?? true);
+    }
+    if (els.toggleAutoRoll) {
+      els.toggleAutoRoll.checked = Boolean(prefs.auto_roll_chapters_enabled ?? true);
+    }
+    if (els.toggleAdaptiveCruise) {
+      els.toggleAdaptiveCruise.checked = Boolean(prefs.adaptive_cruise_enabled ?? false);
     }
     hasSeenTour = Boolean(prefs.has_seen_tour ?? false);
     syncWpmUi(wpm);
@@ -2152,12 +2214,48 @@ export function initApp(doc = document, win = window, options = {}) {
     return invoke("next_word");
   }
 
+  async function engageBrake() {
+    if (isBraking || currentStateKind !== "playing") return;
+    isBraking = true;
+    preBrakeWpm = currentTargetWpm;
+    const brakeWpm = sanitizeWpm(Math.round(preBrakeWpm * 0.5));
+    els.liveWpmBadge?.classList.add("is-braking");
+    if (els.liveWpmBadge) els.liveWpmBadge.textContent = `${brakeWpm} WPM · BRAKE`;
+    try {
+      await flushPrefetchQueue(true);
+      if (!isBraking) return;
+      await invoke("set_wpm", { wpm: brakeWpm });
+    } catch {
+      // Ignore if session stopped concurrently
+    }
+  }
+
+  async function releaseBrake(restoreWpm = true) {
+    if (!isBraking) return;
+    const target = preBrakeWpm ?? currentTargetWpm;
+    isBraking = false;
+    preBrakeWpm = null;
+    els.liveWpmBadge?.classList.remove("is-braking");
+    if (els.liveWpmBadge) els.liveWpmBadge.textContent = `${target} WPM`;
+    if (!restoreWpm) return;
+    try {
+      await flushPrefetchQueue(true);
+      const snap = await invoke("set_wpm", { wpm: target });
+      syncWpmUi(snap.target_wpm, snap.effective_wpm);
+    } catch {
+      // Ignore if session stopped concurrently
+    }
+  }
+
   async function runPlaybackLoop(token) {
     if (!timerGuard.isCurrent(token)) return;
     const frame = await pullNextFrame();
     if (!timerGuard.isCurrent(token)) return;
 
     if (!frame) {
+      if (isBraking) {
+        await releaseBrake(false);
+      }
       const snap = await invoke("get_snapshot");
       if (!timerGuard.isCurrent(token)) return;
       applySnapshot(snap);
@@ -2169,7 +2267,9 @@ export function initApp(doc = document, win = window, options = {}) {
     setTheatreMode(currentStateKind === "playing");
     updateAmbientContext(frame.section_path, frame.current_sentence, currentStateKind === "paused");
     updateProgress(frame.index + 1, frame.total);
-    els.liveWpmBadge.textContent = `${frame.effective_wpm} WPM`;
+    els.liveWpmBadge.textContent = isBraking
+      ? `${frame.effective_wpm} WPM · BRAKE`
+      : `${frame.effective_wpm} WPM`;
     if (speedSamples.length >= 200) {
       speedSamples.shift();
     }
@@ -2184,6 +2284,7 @@ export function initApp(doc = document, win = window, options = {}) {
 
     if (isCard && currentStateKind === "paused") {
       prefetchedFrames = [];
+      if (isBraking) await releaseBrake(true);
       timerGuard.cancel();
       els.pauseBtn.textContent = "Resume";
       showQuarantineCard(frame.card_title, frame.card_body, frame.kind);
@@ -2242,6 +2343,12 @@ export function initApp(doc = document, win = window, options = {}) {
       return;
     }
     showError("");
+    cancelChapterAutoRoll();
+    if (isBraking) {
+      isBraking = false;
+      preBrakeWpm = null;
+      els.liveWpmBadge?.classList.remove("is-braking");
+    }
     const wpm = sanitizeWpm(els.wpmInput.value);
     syncWpmUi(wpm);
 
@@ -2270,10 +2377,15 @@ export function initApp(doc = document, win = window, options = {}) {
   }
 
   async function handlePauseToggle() {
+    cancelChapterAutoRoll();
     if (currentStateKind === "playing" || currentStateKind === "countdown") {
       const viewport = els.readerScreen?.querySelector(".rsvp-viewport");
       const prevTop = viewport?.getBoundingClientRect?.().top ?? null;
       const token = timerGuard.nextToken();
+      if (isBraking) {
+        await releaseBrake(true);
+        if (!timerGuard.isCurrent(token)) return;
+      }
       await flushPrefetchQueue(true);
       if (!timerGuard.isCurrent(token)) return;
       const snap = await invoke("pause_session");
@@ -2305,6 +2417,12 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function handleStop() {
     const returnToBooks = activeBookContext !== null;
+    cancelChapterAutoRoll();
+    if (isBraking) {
+      isBraking = false;
+      preBrakeWpm = null;
+      els.liveWpmBadge?.classList.remove("is-braking");
+    }
     timerGuard.cancel();
     setTheatreMode(false);
     await flushPrefetchQueue(true);
@@ -2802,17 +2920,74 @@ export function initApp(doc = document, win = window, options = {}) {
   els.stepSentFwdBtn?.addEventListener("click", () => void handleStep(1, "sentence"));
   els.stepParaFwdBtn?.addEventListener("click", () => void handleStep(1, "paragraph"));
 
-  // Mobile touch gestures on RSVP viewport: tap to pause/resume, horizontal swipe to step ±1 word
+  // Mobile & desktop gestures on RSVP viewport:
+  // - Edge Tap Zones (when enabled): left 25% = -5s, center 50% = pause/resume, right 25% = +5s
+  // - Hold-to-Brake ("Clutch"): press & hold >=220ms while playing halves WPM until release
+  // - Horizontal swipe (>48px) steps ±1 word
   const rsvpViewport = doc.querySelector(".rsvp-viewport");
   let touchStartX = null;
   let touchStartY = null;
+  let lastTouchHandledAt = 0;
+
+  function clearTouchBrakeTimer() {
+    if (touchBrakeTimer !== null) {
+      win.clearTimeout(touchBrakeTimer);
+      touchBrakeTimer = null;
+    }
+  }
+
+  function handleViewportTapAt(clientX, target) {
+    if (target?.closest?.("#summary-card, #quarantine-card, button, a, input")) {
+      return;
+    }
+    const edgeEnabled = Boolean(els.toggleEdgeTap?.checked ?? true);
+    if (edgeEnabled && rsvpViewport?.getBoundingClientRect) {
+      const rect = rsvpViewport.getBoundingClientRect();
+      if (rect && rect.width > 0) {
+        const rel = (clientX - rect.left) / rect.width;
+        if (rel < 0.25) {
+          void handleStep(-5, "seconds");
+          return;
+        }
+        if (rel > 0.75) {
+          void handleStep(5, "seconds");
+          return;
+        }
+      }
+    }
+    void handlePauseToggle();
+  }
+
   rsvpViewport?.addEventListener("touchstart", (event) => {
     const t = event.changedTouches?.[0];
     if (!t) return;
+    if (event.target?.closest?.("#summary-card, #quarantine-card, button, a, input")) return;
     touchStartX = t.clientX;
     touchStartY = t.clientY;
+    clearTouchBrakeTimer();
+    if (currentStateKind === "playing") {
+      touchBrakeTimer = win.setTimeout(() => {
+        touchBrakeTimer = null;
+        void engageBrake();
+      }, 220);
+    }
+  }, { passive: true });
+  rsvpViewport?.addEventListener("touchmove", (event) => {
+    const t = event.changedTouches?.[0];
+    if (!t || touchStartX === null || touchStartY === null) return;
+    if (Math.abs(t.clientX - touchStartX) > 14 || Math.abs(t.clientY - touchStartY) > 14) {
+      clearTouchBrakeTimer();
+    }
   }, { passive: true });
   rsvpViewport?.addEventListener("touchend", (event) => {
+    clearTouchBrakeTimer();
+    lastTouchHandledAt = Date.now();
+    if (isBraking) {
+      touchStartX = null;
+      touchStartY = null;
+      void releaseBrake(true);
+      return;
+    }
     const t = event.changedTouches?.[0];
     if (!t || touchStartX === null || touchStartY === null) return;
     const dx = t.clientX - touchStartX;
@@ -2822,9 +2997,20 @@ export function initApp(doc = document, win = window, options = {}) {
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       void handleStep(dx > 0 ? -1 : 1, "word");
     } else if (Math.abs(dx) < 12 && Math.abs(dy) < 12) {
-      void handlePauseToggle();
+      handleViewportTapAt(t.clientX, event.target);
     }
   }, { passive: true });
+  rsvpViewport?.addEventListener("touchcancel", () => {
+    clearTouchBrakeTimer();
+    touchStartX = null;
+    touchStartY = null;
+    if (isBraking) void releaseBrake(true);
+  }, { passive: true });
+  rsvpViewport?.addEventListener("click", (event) => {
+    if (Date.now() - lastTouchHandledAt < 450) return;
+    if (currentStateKind !== "playing" && currentStateKind !== "paused") return;
+    handleViewportTapAt(event.clientX, event.target);
+  });
   els.readerWpmSlider.addEventListener("input", () => {
     void handleLiveWpmChange(els.readerWpmSlider.value);
   });
@@ -2856,7 +3042,9 @@ export function initApp(doc = document, win = window, options = {}) {
     if (event.target === els.tocModal) closeTocModal();
   });
 
+  els.summaryAutorollCancelBtn?.addEventListener("click", () => cancelChapterAutoRoll());
   els.summaryNextChapterBtn?.addEventListener("click", () => {
+    cancelChapterAutoRoll();
     if (activeBookContext?.has_next_chapter) {
       void openBookChapter(
         activeBookContext.book_id,
@@ -3017,6 +3205,9 @@ export function initApp(doc = document, win = window, options = {}) {
     }
   });
   els.toggleMediaCards?.addEventListener("change", () => void persistPreferences());
+  els.toggleEdgeTap?.addEventListener("change", () => void persistPreferences());
+  els.toggleAutoRoll?.addEventListener("change", () => void persistPreferences());
+  els.toggleAdaptiveCruise?.addEventListener("change", () => void persistPreferences());
   els.outlineExpandBtn?.addEventListener("click", () => {
     outlineTrayExpanded = !outlineTrayExpanded;
     renderOutlineTray();
@@ -3189,22 +3380,22 @@ export function initApp(doc = document, win = window, options = {}) {
     {
       selector: "#drop-zone-card",
       title: "Load Anything to Read",
-      body: "Paste text, drop a PDF, EPUB, DOCX, or Markdown file, or fetch any URL, arXiv ID, DOI, or RSS feed.",
+      body: "Paste text, drop a PDF, EPUB, DOCX, or Markdown file, or fetch any URL, arXiv ID, DOI, or RSS feed. Pin favorite texts so Clear History keeps them.",
     },
     {
       selector: "#home-view-switcher",
       title: "Books & Long Documents",
-      body: "Tap Books →, swipe left on mobile, or press Alt+→ on PC for 500+ page books—indexed once into cached chapters for instant loading.",
+      body: "Tap Books →, swipe left on mobile, or press Alt+→ on PC for 500+ page books—compressed chapter cache, full-book search, lazy OCR, and book-wide bookmarks.",
     },
     {
       selector: ".controls-main",
       title: "Target Speed & Start",
-      body: "Dial your reading speed in WPM. Axial ramps up smoothly on start and slows immediately when you lower it.",
+      body: "Dial your speed in WPM. Hold Shift (or press & hold on touch) anytime while reading to brake to 50% speed, then release to ramp smoothly back up.",
     },
     {
       selector: "#options-modal-btn",
       title: "Reader Options",
-      body: "Toggle ORP centering, citation filtering, phrase chunking, media cards, and Theatre Mode anytime—even while reading.",
+      body: "Toggle ORP centering, Edge Tap Zones, Auto-Roll Chapters, Adaptive Cruise speed training, Theatre Mode, and JSON Backup/Sync anytime.",
     },
     {
       selector: "#theme-toggle-btn",
@@ -3214,7 +3405,7 @@ export function initApp(doc = document, win = window, options = {}) {
     {
       selector: "#shortcuts-btn",
       title: "Help & Gestures Anytime",
-      body: "In the reader, tap or press Space to pause, swipe or use arrows to step, Alt+[/] for book chapters, and open Help anytime to replay this tour.",
+      body: "Tap stage edges (±5s) or center (pause), swipe to step words, press Alt+[/] for book chapters, and open Help anytime to replay this tour.",
     },
   ];
 
@@ -3462,7 +3653,21 @@ export function initApp(doc = document, win = window, options = {}) {
       event.preventDefault();
       const next = sanitizeWpm(Number(els.readerWpmSlider.value) - 20);
       void handleLiveWpmChange(next);
+    } else if (event.key === "Shift" && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      if (currentStateKind === "playing") {
+        void engageBrake();
+      }
     }
+  });
+
+  doc.addEventListener("keyup", (event) => {
+    if (event.key === "Shift" && isBraking) {
+      void releaseBrake(true);
+    }
+  });
+
+  win.addEventListener("blur", () => {
+    if (isBraking) void releaseBrake(true);
   });
 
   const ready = refreshConfig().then(async (cfg) => {
@@ -3482,6 +3687,8 @@ export function initApp(doc = document, win = window, options = {}) {
   return {
     ready,
     destroy() {
+      cancelChapterAutoRoll();
+      clearTouchBrakeTimer();
       timerGuard.cancel();
     },
   };

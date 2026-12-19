@@ -118,6 +118,9 @@ pub struct ReaderSession {
     countdown_seconds: u8,
     resume_countdown_enabled: bool,
     show_media_cards: bool,
+    adaptive_cruise_enabled: bool,
+    cruise_ceiling_wpm: u32,
+    cruise_words_since_bump: usize,
     ramp_from_wpm: u32,
     ramp_step: usize,
     ramp_total_steps: usize,
@@ -151,6 +154,9 @@ impl ReaderSession {
             countdown_seconds: COUNTDOWN_SECONDS,
             resume_countdown_enabled: false,
             show_media_cards: true,
+            adaptive_cruise_enabled: false,
+            cruise_ceiling_wpm: clamp_wpm(DEFAULT_WPM + 150),
+            cruise_words_since_bump: 0,
             ramp_from_wpm: DEFAULT_WPM,
             ramp_step: 0,
             ramp_total_steps: 0,
@@ -309,6 +315,12 @@ impl ReaderSession {
         self.show_media_cards = enabled;
     }
 
+    pub fn set_adaptive_cruise(&mut self, enabled: bool) {
+        self.adaptive_cruise_enabled = enabled;
+        self.cruise_ceiling_wpm = clamp_wpm(self.target_wpm.saturating_add(150));
+        self.cruise_words_since_bump = 0;
+    }
+
     pub fn raw_text(&self) -> &str {
         &self.raw_text
     }
@@ -378,6 +390,8 @@ impl ReaderSession {
         self.displayed_index = None;
         self.target_wpm = clamped_wpm;
         self.effective_wpm = clamped_wpm;
+        self.cruise_ceiling_wpm = clamp_wpm(clamped_wpm.saturating_add(150));
+        self.cruise_words_since_bump = 0;
         self.state = if self.countdown_seconds == 0 {
             ReaderState::Playing
         } else {
@@ -455,6 +469,18 @@ impl ReaderSession {
         self.elapsed_ms += delay_ms;
         self.index += 1;
 
+        if self.adaptive_cruise_enabled
+            && matches!(token.kind, TokenKind::Word | TokenKind::CitationBadge)
+            && self.target_wpm < self.cruise_ceiling_wpm
+        {
+            self.cruise_words_since_bump += 1;
+            if self.cruise_words_since_bump >= 250 {
+                self.cruise_words_since_bump = 0;
+                self.target_wpm =
+                    clamp_wpm(self.target_wpm.saturating_add(5)).min(self.cruise_ceiling_wpm);
+            }
+        }
+
         // Auto-pause on MathCard, TableCard, MediaCard, or SectionCheckpoint so the user can inspect at their own pace
         if matches!(
             token.kind,
@@ -521,6 +547,7 @@ impl ReaderSession {
         self.displayed_index = Some(clamped_disp);
         self.index = (clamped_disp + 1).min(self.tokens.len());
         self.words_read = self.words_read.saturating_sub(unconsumed);
+        self.cruise_words_since_bump = self.cruise_words_since_bump.saturating_sub(unconsumed);
         self.elapsed_ms = self.elapsed_ms.saturating_sub(unconsumed_ms);
         for _ in 0..unconsumed {
             self.speed_samples.pop();
@@ -563,6 +590,8 @@ impl ReaderSession {
     pub fn set_wpm(&mut self, wpm: u32) -> SessionSnapshot {
         let clamped = clamp_wpm(wpm);
         self.target_wpm = clamped;
+        self.cruise_ceiling_wpm = clamp_wpm(clamped.saturating_add(150));
+        self.cruise_words_since_bump = 0;
         if self.state == ReaderState::Playing {
             if clamped > self.effective_wpm {
                 // Ramp up smoothly from current effective speed to the new target speed

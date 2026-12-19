@@ -481,6 +481,10 @@
                 <span class="stat-label">Elapsed</span>
               </div>
             </div>
+            <div id="summary-autoroll-row" class="summary-autoroll-row hidden" role="status" aria-live="polite">
+              <span id="summary-autoroll-text" class="muted">Continuing to next chapter…</span>
+              <button id="summary-autoroll-cancel-btn" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+            </div>
             <div class="summary-actions">
               <button id="summary-next-chapter-btn" type="button" class="btn btn-primary btn-sm hidden">Next Chapter →</button>
               <button id="summary-restart-btn" type="button" class="btn btn-primary btn-sm">Restart</button>
@@ -645,6 +649,18 @@
               <input id="toggle-resume-countdown" type="checkbox" />
               <span>Timer After Pause</span>
             </label>
+            <label class="toggle-chip" title="Tap left 25% (-5s), center (pause), right 25% (+5s) on the reading stage">
+              <input id="toggle-edge-tap" type="checkbox" checked />
+              <span>Edge Tap Zones</span>
+            </label>
+            <label class="toggle-chip" title="Automatically roll into the next chapter after a 2s pause when a book chapter ends">
+              <input id="toggle-auto-roll" type="checkbox" checked />
+              <span>Auto-Roll Chapters</span>
+            </label>
+            <label class="toggle-chip" title="Gradually raise speed +5 WPM every 250 words read (up to +150 WPM cap)">
+              <input id="toggle-adaptive-cruise" type="checkbox" />
+              <span>Adaptive Cruise</span>
+            </label>
           </div>
 
           <div class="prefs-select-row">
@@ -711,11 +727,12 @@
             <button id="shortcuts-close-btn" type="button" class="btn btn-ghost btn-sm">Close</button>
           </div>
         </div>
-        <p class="muted">Tap <strong>Quick Tour</strong> for a spotlight walkthrough of Axial. On Home, tap the <strong>Books →</strong> arrow or swipe left/right to switch between Quick Read and the cached Books shelf. In the reader, tap the stage to pause/resume and swipe left/right to step words.</p>
+        <p class="muted">Tap <strong>Quick Tour</strong> for a spotlight walkthrough of Axial. On Home, tap <strong>Books →</strong> or swipe left/right to switch between Quick Read and the cached Books shelf (with full-book search, lazy OCR &amp; unified bookmarks). In the reader, tap left/center/right edges (or swipe) to step or pause, and press &amp; hold (or hold <strong>Shift</strong>) to temporarily halve speed.</p>
         <div class="shortcuts-grid">
           <div class="shortcut-group">
             <span class="shortcut-group-title">Playback</span>
             <div class="shortcut-item"><kbd>Space</kbd><span>Pause / Resume</span></div>
+            <div class="shortcut-item"><kbd>Shift</kbd><span>Hold-to-Brake (50% WPM)</span></div>
             <div class="shortcut-item"><kbd>Esc</kbd><span>Stop / Back to Library</span></div>
             <div class="shortcut-item"><kbd>↑</kbd> / <kbd>↓</kbd><span>Speed ±20 WPM</span></div>
           </div>
@@ -730,7 +747,7 @@
             <span class="shortcut-group-title">Views &amp; Books</span>
             <div class="shortcut-item"><kbd>Alt+←</kbd> / <kbd>→</kbd><span>Quick Read ↔ Books</span></div>
             <div class="shortcut-item"><kbd>Alt+[</kbd> / <kbd>]</kbd><span>Prev / Next book chapter</span></div>
-            <div class="shortcut-item"><kbd>Swipe</kbd><span>Switch Home views (touch)</span></div>
+            <div class="shortcut-item"><kbd>Swipe / Hold</kbd><span>Switch views · Edge taps · Brake</span></div>
           </div>
           <div class="shortcut-group">
             <span class="shortcut-group-title">Study &amp; Tools</span>

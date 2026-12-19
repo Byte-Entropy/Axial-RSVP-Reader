@@ -80,6 +80,7 @@ impl AppService {
         session.set_countdown_seconds(cfg.preferences.countdown_seconds);
         session.set_resume_countdown(cfg.preferences.resume_countdown_enabled);
         session.set_show_media_cards(cfg.preferences.show_media_cards);
+        session.set_adaptive_cruise(cfg.preferences.adaptive_cruise_enabled);
         Self {
             storage,
             books,
@@ -144,6 +145,8 @@ impl AppService {
             .set_resume_countdown(cfg.preferences.resume_countdown_enabled);
         self.session
             .set_show_media_cards(cfg.preferences.show_media_cards);
+        self.session
+            .set_adaptive_cruise(cfg.preferences.adaptive_cruise_enabled);
         Ok(cfg)
     }
 

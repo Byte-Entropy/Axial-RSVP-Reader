@@ -656,3 +656,70 @@ test("E2E: full-book search jumps to chapter/word and book-wide bookmarks aggreg
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: Hold-to-Brake (Shift) halves speed and Smooth Chapter Auto-Roll advances to next chapter", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "axial-brake-autoroll-e2e-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10, autoRollDelayMs: 60 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    // Configure fast reading + 0s countdown + Auto-Roll + Adaptive Cruise
+    doc.getElementById("countdown-select").value = "0";
+    doc.getElementById("wpm-input").value = "600";
+    doc.getElementById("toggle-auto-roll").checked = true;
+    doc.getElementById("toggle-adaptive-cruise").checked = true;
+    doc.getElementById("toggle-edge-tap").checked = true;
+
+    // 1. Test Hold-to-Brake (Shift keydown -> BRAKE at 300 WPM, keyup -> restores 600 WPM)
+    doc.getElementById("user-input").value = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
+    doc.getElementById("start-btn").click();
+    await waitFor(() => doc.getElementById("reader-screen").dataset.state === "playing");
+    await waitFor(() => doc.getElementById("word-display").textContent.trim().length > 0);
+
+    doc.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Shift", bubbles: true }));
+    await waitFor(() => doc.getElementById("live-wpm-badge").textContent.includes("BRAKE"));
+    assert.ok(doc.getElementById("live-wpm-badge").classList.contains("is-braking"));
+
+    doc.dispatchEvent(new win.KeyboardEvent("keyup", { key: "Shift", bubbles: true }));
+    await waitFor(() => !doc.getElementById("live-wpm-badge").classList.contains("is-braking"));
+
+    doc.getElementById("stop-btn").click();
+    await waitFor(() => doc.getElementById("settings-screen").classList.contains("active"));
+
+    // 2. Test Smooth Chapter Auto-Roll (short Chapter 1 finishes -> automatically opens Chapter 2)
+    const bookText = "Chapter 1\nOne two.\n\nChapter 2\nThree four five six seven eight nine ten.";
+    const indexed = await bridge.invoke("import_book_b64", {
+      filename: "autoroll_demo.txt",
+      bytes_b64: Buffer.from(bookText, "utf-8").toString("base64"),
+    });
+    assert.equal(indexed.chapters.length, 2);
+
+    doc.getElementById("tab-books-btn").click();
+    await waitFor(() => doc.querySelectorAll("#books-list .book-card").length === 1);
+    doc.querySelector("#books-list .book-chapters-btn").click();
+    await waitFor(() => !doc.getElementById("book-detail-card").classList.contains("hidden"));
+
+    doc.querySelectorAll("#book-chapters-list .chapter-item-btn")[0].click();
+    await waitFor(() => doc.getElementById("book-reader-chapter-badge").textContent === "CH 1 / 2");
+
+    // Chapter 1 finishes quickly and auto-rolls into Chapter 2!
+    await waitFor(
+      () => doc.getElementById("book-reader-chapter-badge").textContent === "CH 2 / 2",
+      3500
+    );
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

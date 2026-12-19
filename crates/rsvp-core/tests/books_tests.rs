@@ -436,5 +436,33 @@ fn unified_book_wide_bookmarks_aggregate_across_chapters_and_delete() {
     assert_eq!(remaining[0].chapter_index, 1);
 }
 
+#[test]
+fn adaptive_cruise_gently_ramps_wpm_every_250_words_up_to_cap() {
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+    let mut prefs = svc.load_config().preferences;
+    prefs.countdown_seconds = 0;
+    prefs.soft_start_enabled = false;
+    prefs.adaptive_cruise_enabled = true;
+    svc.save_preferences(prefs).unwrap();
+
+    let text = vec!["focus"; 520].join(" ");
+    svc.start_session(&text, 300, Some(0)).unwrap();
+
+    for _ in 0..250 {
+        assert!(svc.next_word().is_some());
+    }
+    assert_eq!(svc.get_snapshot().target_wpm, 305);
+
+    for _ in 0..250 {
+        assert!(svc.next_word().is_some());
+    }
+    assert_eq!(svc.get_snapshot().target_wpm, 310);
+
+    // Manual WPM adjustment resets cruise baseline
+    let adjusted = svc.set_wpm(280);
+    assert_eq!(adjusted.target_wpm, 280);
+}
+
 
 
