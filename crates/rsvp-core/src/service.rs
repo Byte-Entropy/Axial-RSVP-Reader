@@ -11,7 +11,10 @@ use crate::pacer::PacingConfig;
 use crate::remote::{fetch_source, RemoteResult};
 use crate::scientific::ScientificConfig;
 use crate::session::{ReaderSession, SentenceGroup, SessionSnapshot, WordFrame};
-use crate::storage::{AppConfig, BookmarkEntry, HistoryEntry, Storage, UserPreferences};
+use crate::storage::{
+    AppConfig, AxialBackup, BackupImportSummary, BookProgressSnapshot, BookmarkEntry, HistoryEntry,
+    Storage, UserPreferences,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoadedHistoryText {
@@ -140,6 +143,55 @@ impl AppService {
 
     pub fn clear_history(&self) -> Result<AppConfig, String> {
         self.storage.clear_history()
+    }
+
+    pub fn toggle_pin_history_item(&self, id: &str) -> Result<AppConfig, String> {
+        self.storage.toggle_pin_history_item(id)
+    }
+
+    pub fn export_backup_json(&self) -> Result<String, String> {
+        let books_progress: Vec<BookProgressSnapshot> = self
+            .books
+            .list_catalog()
+            .books
+            .into_iter()
+            .map(|b| BookProgressSnapshot {
+                id: b.id,
+                title: b.title,
+                current_chapter: b.current_chapter,
+                current_word_index: b.current_word_index,
+                wpm: b.wpm,
+            })
+            .collect();
+        let backup = self.storage.build_backup(books_progress);
+        serde_json::to_string_pretty(&backup)
+            .map_err(|e| format!("Failed to serialize backup JSON: {e}"))
+    }
+
+    pub fn import_backup_json(&mut self, json_str: &str) -> Result<BackupImportSummary, String> {
+        let backup: AxialBackup = serde_json::from_str(json_str)
+            .map_err(|e| format!("Invalid Axial backup file: {e}"))?;
+        let (history_imported, bookmarks_imported) = self.storage.apply_backup(&backup)?;
+        // Refresh session preferences to reflect imported settings
+        let cfg = self.storage.load_config();
+        let _ = self.save_preferences(cfg.preferences);
+
+        let mut books_synced = 0usize;
+        for bp in &backup.books_progress {
+            if self
+                .books
+                .update_progress(&bp.id, bp.current_chapter, bp.current_word_index, bp.wpm)
+                .is_ok()
+            {
+                books_synced += 1;
+            }
+        }
+
+        Ok(BackupImportSummary {
+            history_imported,
+            bookmarks_imported,
+            books_synced,
+        })
     }
 
     pub fn list_books(&self) -> LibraryCatalog {

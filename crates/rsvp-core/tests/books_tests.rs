@@ -210,3 +210,55 @@ fn indexed_session_sentence_and_paragraph_navigation_handles_long_chapters_accur
     let range = session.get_sentence_range(0, 4);
     assert_eq!(range.len(), 5);
 }
+
+#[test]
+fn pinned_history_survives_clear_and_eviction_and_backup_roundtrips() {
+    let dir1 = TempDir::new().unwrap();
+    let mut svc1 = AppService::new(dir1.path().to_path_buf());
+    let mut prefs = svc1.load_config().preferences;
+    prefs.countdown_seconds = 0;
+    prefs.wpm = 480;
+    svc1.save_preferences(prefs).unwrap();
+
+    // Save a favorite text and pin it
+    svc1.start_session("Favorite timeless prose to keep forever.", 480, Some(0)).unwrap();
+    svc1.stop_session();
+    let fav_id = svc1.load_config().history[0].id.clone();
+    let after_pin = svc1.toggle_pin_history_item(&fav_id).unwrap();
+    assert!(after_pin.history[0].pinned);
+
+    // Add 12 unpinned items (> MAX_HISTORY=10) -> pinned item must survive eviction
+    for i in 0..12 {
+        svc1.start_session(&format!("Ephemeral article number {i} for testing."), 300, Some(0))
+            .unwrap();
+        svc1.stop_session();
+    }
+    let cfg = svc1.load_config();
+    assert!(cfg.history.iter().any(|h| h.id == fav_id && h.pinned));
+    assert_eq!(cfg.history[0].id, fav_id, "pinned item should float to top");
+
+    // Clear history removes unpinned items only
+    let after_clear = svc1.clear_history().unwrap();
+    assert_eq!(after_clear.history.len(), 1);
+    assert_eq!(after_clear.history[0].id, fav_id);
+
+    // Add a bookmark and export JSON backup
+    svc1.start_session("Favorite timeless prose to keep forever.", 480, Some(0)).unwrap();
+    svc1.bookmark_current().unwrap();
+    svc1.stop_session();
+
+    let backup_json = svc1.export_backup_json().unwrap();
+    assert!(backup_json.contains("Favorite timeless prose"));
+
+    // Import into a brand-new device directory
+    let dir2 = TempDir::new().unwrap();
+    let mut svc2 = AppService::new(dir2.path().to_path_buf());
+    let summary = svc2.import_backup_json(&backup_json).unwrap();
+    assert_eq!(summary.history_imported, 1);
+    assert_eq!(summary.bookmarks_imported, 1);
+    let restored = svc2.load_config();
+    assert_eq!(restored.history.len(), 1);
+    assert!(restored.history[0].pinned);
+    assert_eq!(restored.bookmarks.len(), 1);
+}
+

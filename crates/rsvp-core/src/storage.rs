@@ -50,6 +50,12 @@ pub struct UserPreferences {
     pub reader_panel_order: Vec<String>,
     #[serde(default = "default_hidden_reader_panels")]
     pub hidden_reader_panels: Vec<String>,
+    #[serde(default)]
+    pub edge_tap_zones_enabled: bool,
+    #[serde(default)]
+    pub auto_roll_chapters_enabled: bool,
+    #[serde(default)]
+    pub adaptive_cruise_enabled: bool,
 }
 
 fn default_true() -> bool {
@@ -113,6 +119,9 @@ impl Default for UserPreferences {
             scientific_wpm: DEFAULT_WPM,
             reader_panel_order: default_reader_panel_order(),
             hidden_reader_panels: default_hidden_reader_panels(),
+            edge_tap_zones_enabled: false,
+            auto_roll_chapters_enabled: false,
+            adaptive_cruise_enabled: false,
         }
     }
 }
@@ -126,6 +135,8 @@ pub struct HistoryEntry {
     pub total_words: usize,
     pub wpm: u32,
     pub timestamp: u64,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +147,41 @@ pub struct BookmarkEntry {
     pub sentence: String,
     pub section_path: Option<String>,
     pub timestamp: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupHistoryItem {
+    pub entry: HistoryEntry,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookProgressSnapshot {
+    pub id: String,
+    pub title: String,
+    pub current_chapter: usize,
+    pub current_word_index: usize,
+    pub wpm: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AxialBackup {
+    pub version: u32,
+    pub exported_at: u64,
+    pub preferences: UserPreferences,
+    #[serde(default)]
+    pub history: Vec<BackupHistoryItem>,
+    #[serde(default)]
+    pub bookmarks: Vec<BookmarkEntry>,
+    #[serde(default)]
+    pub books_progress: Vec<BookProgressSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupImportSummary {
+    pub history_imported: usize,
+    pub bookmarks_imported: usize,
+    pub books_synced: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -277,6 +323,14 @@ impl Storage {
             .unwrap_or(0)
     }
 
+    fn sort_history_pinned_first(history: &mut [HistoryEntry]) {
+        history.sort_by(|a, b| {
+            b.pinned
+                .cmp(&a.pinned)
+                .then_with(|| b.timestamp.cmp(&a.timestamp))
+        });
+    }
+
     pub fn save_to_history(
         &self,
         text: &str,
@@ -293,6 +347,12 @@ impl Storage {
         fs::write(&file_path, text).map_err(|e| format!("Failed to save library text: {e}"))?;
 
         let mut cfg = self.load_config();
+        let was_pinned = cfg
+            .history
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.pinned)
+            .unwrap_or(false);
         cfg.history.retain(|item| item.id != id);
 
         let entry = HistoryEntry {
@@ -303,19 +363,45 @@ impl Storage {
             total_words,
             wpm: safe_wpm,
             timestamp: Self::now_secs(),
+            pinned: was_pinned,
         };
         cfg.history.insert(0, entry.clone());
+        Self::sort_history_pinned_first(&mut cfg.history);
 
-        if cfg.history.len() > MAX_HISTORY {
-            let removed: Vec<HistoryEntry> = cfg.history.drain(MAX_HISTORY..).collect();
-            for old in removed {
-                let _ = fs::remove_file(self.library_dir().join(&old.filename));
+        // Enforce MAX_HISTORY only on unpinned items so pinned favorites are never evicted
+        let mut unpinned_seen = 0usize;
+        let mut removed_files = Vec::new();
+        cfg.history.retain(|item| {
+            if item.pinned {
+                true
+            } else {
+                unpinned_seen += 1;
+                if unpinned_seen <= MAX_HISTORY {
+                    true
+                } else {
+                    removed_files.push(item.filename.clone());
+                    false
+                }
             }
+        });
+        for old_file in removed_files {
+            let _ = fs::remove_file(self.library_dir().join(&old_file));
         }
 
         cfg.preferences.wpm = safe_wpm;
         self.write_config_atomic(&cfg)?;
         Ok(entry)
+    }
+
+    pub fn toggle_pin_history_item(&self, id: &str) -> Result<AppConfig, String> {
+        let mut cfg = self.load_config();
+        let Some(item) = cfg.history.iter_mut().find(|item| item.id == id) else {
+            return Err(format!("History item '{id}' not found"));
+        };
+        item.pinned = !item.pinned;
+        Self::sort_history_pinned_first(&mut cfg.history);
+        self.write_config_atomic(&cfg)?;
+        Ok(cfg)
     }
 
     pub fn load_history_text(&self, id: &str) -> Result<(HistoryEntry, String), String> {
@@ -341,10 +427,20 @@ impl Storage {
         Ok(cfg)
     }
 
+    /// Clears all unpinned recent history items while keeping pinned favorites intact.
     pub fn clear_history(&self) -> Result<AppConfig, String> {
         let mut cfg = self.load_config();
-        for item in cfg.history.drain(..) {
-            let _ = fs::remove_file(self.library_dir().join(&item.filename));
+        let mut to_remove = Vec::new();
+        cfg.history.retain(|item| {
+            if item.pinned {
+                true
+            } else {
+                to_remove.push(item.filename.clone());
+                false
+            }
+        });
+        for filename in to_remove {
+            let _ = fs::remove_file(self.library_dir().join(&filename));
         }
         self.write_config_atomic(&cfg)?;
         Ok(cfg)
@@ -392,6 +488,14 @@ impl Storage {
             .collect()
     }
 
+    pub fn get_bookmarks_by_prefix(&self, prefix: &str) -> Vec<BookmarkEntry> {
+        self.load_config()
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.doc_id.starts_with(prefix))
+            .collect()
+    }
+
     pub fn delete_bookmark(&self, doc_id: &str, id: &str) -> Result<Vec<BookmarkEntry>, String> {
         let mut cfg = self.load_config();
         cfg.bookmarks.retain(|b| b.id != id);
@@ -401,5 +505,82 @@ impl Storage {
             .into_iter()
             .filter(|b| b.doc_id == doc_id)
             .collect())
+    }
+
+    pub fn delete_bookmark_any(&self, id: &str) -> Result<(), String> {
+        let mut cfg = self.load_config();
+        cfg.bookmarks.retain(|b| b.id != id);
+        self.write_config_atomic(&cfg)
+    }
+
+    pub fn build_backup(&self, books_progress: Vec<BookProgressSnapshot>) -> AxialBackup {
+        let cfg = self.load_config();
+        let mut history = Vec::new();
+        for entry in cfg.history {
+            let path = self.library_dir().join(&entry.filename);
+            if let Ok(text) = fs::read_to_string(&path) {
+                history.push(BackupHistoryItem { entry, text });
+            }
+        }
+        AxialBackup {
+            version: 1,
+            exported_at: Self::now_secs(),
+            preferences: cfg.preferences,
+            history,
+            bookmarks: cfg.bookmarks,
+            books_progress,
+        }
+    }
+
+    pub fn apply_backup(&self, backup: &AxialBackup) -> Result<(usize, usize), String> {
+        self.ensure_dirs()?;
+        let mut cfg = self.load_config();
+        let mut prefs = backup.preferences.clone();
+        prefs.wpm = clamp_wpm(prefs.wpm);
+        cfg.preferences = prefs;
+
+        let mut history_imported = 0usize;
+        for item in &backup.history {
+            if item.text.trim().is_empty() {
+                continue;
+            }
+            let id = Self::hash_text(&item.text);
+            let filename = format!("{id}.txt");
+            let file_path = self.library_dir().join(&filename);
+            let _ = fs::write(&file_path, &item.text);
+
+            let already_pinned = cfg
+                .history
+                .iter()
+                .find(|h| h.id == id)
+                .map(|h| h.pinned)
+                .unwrap_or(false);
+            cfg.history.retain(|h| h.id != id);
+            let total_words = item.text.split_whitespace().count();
+            cfg.history.push(HistoryEntry {
+                id,
+                filename,
+                snippet: Self::make_snippet(&item.text),
+                index: item.entry.index.min(total_words),
+                total_words,
+                wpm: clamp_wpm(item.entry.wpm),
+                timestamp: item.entry.timestamp,
+                pinned: item.entry.pinned || already_pinned,
+            });
+            history_imported += 1;
+        }
+        Self::sort_history_pinned_first(&mut cfg.history);
+
+        let mut bookmarks_imported = 0usize;
+        for bm in &backup.bookmarks {
+            if !cfg.bookmarks.iter().any(|existing| existing.id == bm.id) {
+                cfg.bookmarks.push(bm.clone());
+                bookmarks_imported += 1;
+            }
+        }
+        cfg.bookmarks.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+
+        self.write_config_atomic(&cfg)?;
+        Ok((history_imported, bookmarks_imported))
     }
 }

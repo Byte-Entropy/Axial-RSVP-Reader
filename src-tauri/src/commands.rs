@@ -5,7 +5,7 @@ use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
 use rsvp_core::service::{AppService, BookSessionStart, LoadedHistoryText};
 use rsvp_core::session::{SentenceGroup, SessionSnapshot, WordFrame};
-use rsvp_core::storage::{AppConfig, BookmarkEntry, UserPreferences};
+use rsvp_core::storage::{AppConfig, BackupImportSummary, BookmarkEntry, UserPreferences};
 use tauri::State;
 
 pub struct AppState(pub Mutex<AppService>);
@@ -51,6 +51,27 @@ pub fn delete_history_item(
 #[tauri::command]
 pub fn clear_history(state: State<'_, AppState>) -> Result<AppConfig, String> {
     lock_service(&state)?.clear_history()
+}
+
+#[tauri::command]
+pub fn toggle_pin_history_item(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<AppConfig, String> {
+    lock_service(&state)?.toggle_pin_history_item(&id)
+}
+
+#[tauri::command]
+pub fn export_backup_json(state: State<'_, AppState>) -> Result<String, String> {
+    lock_service(&state)?.export_backup_json()
+}
+
+#[tauri::command]
+pub fn import_backup_json(
+    state: State<'_, AppState>,
+    json: String,
+) -> Result<BackupImportSummary, String> {
+    lock_service(&state)?.import_backup_json(&json)
 }
 
 #[tauri::command]

@@ -16,6 +16,9 @@ export function initApp(doc = document, win = window, options = {}) {
     setupOptionsBtn: doc.getElementById("setup-options-btn"),
     optionsModal: doc.getElementById("options-modal"),
     optionsCloseBtn: doc.getElementById("options-close-btn"),
+    exportBackupBtn: doc.getElementById("export-backup-btn"),
+    importBackupInput: doc.getElementById("import-backup-input"),
+    backupStatus: doc.getElementById("backup-status"),
     themeToggleBtn: doc.getElementById("theme-toggle-btn"),
     homeViewSwitcher: doc.getElementById("home-view-switcher"),
     tabQuickBtn: doc.getElementById("tab-quick-btn"),
@@ -1713,26 +1716,61 @@ export function initApp(doc = document, win = window, options = {}) {
 
   function renderHistory(history) {
     els.historyList.innerHTML = "";
-    els.historyCount.textContent = `${history.length} saved`;
+    const pinnedCount = history.filter((i) => i.pinned).length;
+    const unpinnedCount = history.length - pinnedCount;
+    els.historyCount.textContent =
+      pinnedCount > 0 ? `${history.length} saved (${pinnedCount} pinned)` : `${history.length} saved`;
     els.historyEmpty.classList.toggle("hidden", history.length > 0);
-    els.clearHistoryBtn?.classList.toggle("hidden", history.length === 0);
+    if (els.clearHistoryBtn) {
+      els.clearHistoryBtn.classList.toggle("hidden", unpinnedCount === 0);
+      els.clearHistoryBtn.textContent = pinnedCount > 0 ? "Clear Unpinned" : "Delete All";
+    }
 
     for (const item of history) {
       const li = doc.createElement("li");
-      li.className = "history-item";
+      li.className = item.pinned ? "history-item is-pinned" : "history-item";
       li.dataset.id = item.id;
+
+      const pinBtn = doc.createElement("button");
+      pinBtn.type = "button";
+      pinBtn.className = item.pinned
+        ? "btn btn-sm history-pin-btn is-pinned"
+        : "btn btn-ghost btn-sm history-pin-btn";
+      pinBtn.textContent = item.pinned ? "★" : "☆";
+      pinBtn.setAttribute("aria-pressed", String(Boolean(item.pinned)));
+      pinBtn.setAttribute("aria-label", item.pinned ? "Unpin favorite" : "Pin favorite");
+      pinBtn.title = item.pinned
+        ? "Pinned favorite (kept when clearing history)"
+        : "Pin favorite so it is never auto-cleared";
+      pinBtn.addEventListener("click", async () => {
+        try {
+          const updatedCfg = await invoke("toggle_pin_history_item", { id: item.id });
+          renderHistory(updatedCfg.history ?? []);
+        } catch (err) {
+          showError(String(err));
+        }
+      });
 
       const loadBtn = doc.createElement("button");
       loadBtn.type = "button";
       loadBtn.className = "history-load-btn";
       const pct = item.total_words > 0 ? Math.round((item.index / item.total_words) * 100) : 0;
+      const snippetRow = doc.createElement("span");
+      snippetRow.className = "history-snippet-row";
       const snippetSpan = doc.createElement("span");
       snippetSpan.className = "history-snippet";
       snippetSpan.textContent = item.snippet;
+      snippetRow.appendChild(snippetSpan);
+      if (item.pinned) {
+        const tag = doc.createElement("span");
+        tag.className = "format-tag";
+        tag.textContent = "PINNED";
+        snippetRow.appendChild(tag);
+      }
       const metaSpan = doc.createElement("span");
       metaSpan.className = "history-meta";
       metaSpan.textContent = `Word ${item.index}/${item.total_words} (${pct}%) · ${item.wpm} WPM`;
-      loadBtn.appendChild(snippetSpan);
+      loadBtn.appendChild(snippetRow);
       loadBtn.appendChild(metaSpan);
 
       loadBtn.addEventListener("click", async () => {
@@ -1759,6 +1797,7 @@ export function initApp(doc = document, win = window, options = {}) {
         }
       });
 
+      li.appendChild(pinBtn);
       li.appendChild(loadBtn);
       li.appendChild(delBtn);
       els.historyList.appendChild(li);
@@ -2036,7 +2075,9 @@ export function initApp(doc = document, win = window, options = {}) {
   });
 
   els.clearHistoryBtn?.addEventListener("click", async () => {
-    const items = Array.from(els.historyList?.querySelectorAll(".history-item") || []);
+    const items = Array.from(
+      els.historyList?.querySelectorAll(".history-item:not(.is-pinned)") || []
+    );
     if (items.length > 0) {
       items.forEach((li, idx) => {
         li.style.maxHeight = `${li.scrollHeight || 64}px`;
@@ -2050,6 +2091,59 @@ export function initApp(doc = document, win = window, options = {}) {
     }
     const cfg = await invoke("clear_history");
     renderHistory(cfg?.history ?? []);
+  });
+
+  els.exportBackupBtn?.addEventListener("click", async () => {
+    try {
+      const jsonStr = await invoke("export_backup_json");
+      let downloaded = false;
+      try {
+        if (typeof win.Blob === "function" && typeof win.URL?.createObjectURL === "function") {
+          const blob = new win.Blob([jsonStr], { type: "application/json" });
+          const url = win.URL.createObjectURL(blob);
+          const a = doc.createElement("a");
+          a.href = url;
+          a.download = `axial-backup-${new Date().toISOString().slice(0, 10)}.json`;
+          doc.body.appendChild(a);
+          a.click();
+          a.remove();
+          win.setTimeout(() => win.URL.revokeObjectURL(url), 1000);
+          downloaded = true;
+        }
+      } catch {
+        // Fallback to clipboard below
+      }
+      if (!downloaded) {
+        try {
+          await win.navigator?.clipboard?.writeText(jsonStr);
+        } catch {}
+      }
+      if (els.backupStatus) {
+        els.backupStatus.textContent = downloaded
+          ? "Backup exported as JSON file."
+          : "Backup JSON copied to clipboard.";
+      }
+    } catch (err) {
+      if (els.backupStatus) els.backupStatus.textContent = `Export failed: ${err}`;
+    }
+  });
+
+  els.importBackupInput?.addEventListener("change", async () => {
+    const file = els.importBackupInput.files?.[0];
+    if (!file) return;
+    try {
+      const jsonText = await file.text();
+      const summary = await invoke("import_backup_json", { json: jsonText });
+      await refreshConfig();
+      await refreshBooksCatalog();
+      if (els.backupStatus) {
+        els.backupStatus.textContent = `Imported ${summary.history_imported} texts, ${summary.bookmarks_imported} bookmarks, ${summary.books_synced} book positions.`;
+      }
+    } catch (err) {
+      if (els.backupStatus) els.backupStatus.textContent = `Import failed: ${err}`;
+    } finally {
+      els.importBackupInput.value = "";
+    }
   });
 
   els.clearTextBtn.addEventListener("click", () => {

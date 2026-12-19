@@ -41,6 +41,24 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let cfg = service.clear_history()?;
             Ok(serde_json::to_value(cfg).unwrap())
         }
+        "toggle_pin_history_item" => {
+            let id = req.args["id"]
+                .as_str()
+                .ok_or_else(|| "missing id".to_string())?;
+            let cfg = service.toggle_pin_history_item(id)?;
+            Ok(serde_json::to_value(cfg).unwrap())
+        }
+        "export_backup_json" => {
+            let json_str = service.export_backup_json()?;
+            Ok(serde_json::to_value(json_str).unwrap())
+        }
+        "import_backup_json" => {
+            let json_str = req.args["json"]
+                .as_str()
+                .ok_or_else(|| "missing json".to_string())?;
+            let summary = service.import_backup_json(json_str)?;
+            Ok(serde_json::to_value(summary).unwrap())
+        }
         "start_session" => {
             let text = req.args["text"]
                 .as_str()

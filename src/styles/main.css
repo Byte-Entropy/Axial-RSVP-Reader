@@ -2498,6 +2498,52 @@ kbd {
   }
 }
 
+/* Pinned History Favorites & Backup Sync */
+.history-item.is-pinned {
+  border-color: var(--border-strong);
+}
+
+.history-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 30px;
+  padding: 0 7px;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.history-pin-btn.is-pinned {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--on-primary);
+}
+
+.history-snippet-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.backup-sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.backup-sync-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 180px;
+}
+
 /* Collapse history rows smoothly on Delete All */
 .history-item.is-collapsing {
   opacity: 0;

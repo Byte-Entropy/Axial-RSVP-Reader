@@ -620,6 +620,20 @@
               </select>
             </label>
           </div>
+
+          <div class="backup-sync-row">
+            <div class="backup-sync-meta">
+              <span class="section-label">Backup &amp; Sync</span>
+              <span id="backup-status" class="muted">Export or import preferences, pinned texts, bookmarks &amp; book progress (.json)</span>
+            </div>
+            <div class="input-actions">
+              <button id="export-backup-btn" type="button" class="btn btn-tonal btn-sm">Export JSON</button>
+              <label class="btn btn-ghost btn-sm file-btn">
+                Import JSON
+                <input id="import-backup-input" type="file" accept=".json,application/json" hidden />
+              </label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
