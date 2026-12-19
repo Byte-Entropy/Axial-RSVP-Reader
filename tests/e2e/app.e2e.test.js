@@ -723,3 +723,51 @@ test("E2E: Hold-to-Brake (Shift) halves speed and Smooth Chapter Auto-Roll advan
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: Share-to-Axial intent loads shared text into Quick Read and shared files into Books", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "axial-share-intent-e2e-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  setTransport(bridge.invoke);
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10 });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    // 1. Dispatch shared plain text intent -> populates Quick Read textarea
+    win.dispatchEvent(
+      new win.CustomEvent("axial-shared-intent", {
+        detail: { text: "Shared paragraph from Android browser." },
+      })
+    );
+    await waitFor(
+      () => doc.getElementById("user-input").value === "Shared paragraph from Android browser."
+    );
+    assert.ok(doc.getElementById("settings-screen").classList.contains("active"));
+
+    // 2. Dispatch shared book file intent -> switches to Books, indexes & opens inspector
+    const sharedBook = "Chapter 1\nShared book opening.\n\nChapter 2\nSecond shared chapter.";
+    win.dispatchEvent(
+      new win.CustomEvent("axial-shared-intent", {
+        detail: {
+          filename: "shared_guide.txt",
+          bytes_b64: Buffer.from(sharedBook, "utf-8").toString("base64"),
+        },
+      })
+    );
+    await waitFor(() => doc.getElementById("books-screen").classList.contains("active"));
+    await waitFor(() => doc.querySelectorAll("#books-list .book-card").length === 1);
+    await waitFor(() => !doc.getElementById("book-detail-card").classList.contains("hidden"));
+    assert.equal(doc.querySelectorAll("#book-chapters-list .chapter-item-btn").length, 2);
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

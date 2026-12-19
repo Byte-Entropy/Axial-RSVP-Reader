@@ -3670,8 +3670,83 @@ export function initApp(doc = document, win = window, options = {}) {
     if (isBraking) void releaseBrake(true);
   });
 
+  // Android / native Share-to-Axial intent receiver (URL, arXiv/DOI, plain text, or shared PDF/EPUB file)
+  let lastShareSignature = "";
+  async function handleIncomingSharePayload(raw) {
+    if (!raw) return;
+    const payload = typeof raw === "string" ? { text: raw } : raw;
+    const sig = payload.bytes_b64
+      ? `file:${payload.filename}:${payload.bytes_b64.length}:${payload.bytes_b64.slice(0, 32)}`
+      : `text:${(payload.url || payload.text || "").trim()}`;
+    if (!sig || sig === "text:" || sig === lastShareSignature) return;
+    lastShareSignature = sig;
+    if (win.__AXIAL_PENDING_SHARE__) {
+      delete win.__AXIAL_PENDING_SHARE__;
+    }
+
+    // If currently reading, stop cleanly so the newly shared item is immediately visible
+    if (els.readerScreen?.classList.contains("active")) {
+      await handleStop();
+    }
+
+    if (payload.filename && payload.bytes_b64) {
+      switchHomeView("books");
+      try {
+        showBooksError("");
+        setBookIndexing(true, `Indexing shared "${payload.filename}"…`);
+        const indexed = await invoke("import_book_b64", {
+          filename: payload.filename,
+          bytes_b64: payload.bytes_b64,
+        });
+        inspectedBookIndex = indexed;
+        clearBookFullSearch();
+        setBookDetailTab("chapters");
+        await refreshBooksCatalog();
+        renderBookDetail();
+        void refreshInspectedBookBookmarks(indexed.summary.id);
+      } catch (err) {
+        showBooksError(String(err));
+      } finally {
+        setBookIndexing(false);
+      }
+      return;
+    }
+
+    const sharedText = String(payload.url || payload.text || "").trim();
+    if (!sharedText) return;
+    switchHomeView("settings");
+    const looksLikeSource =
+      /^https?:\/\/\S+$/i.test(sharedText) ||
+      /^arxiv:\s*\d{4}\.\d{4,5}(v\d+)?$/i.test(sharedText) ||
+      /^\d{4}\.\d{4,5}(v\d+)?$/.test(sharedText) ||
+      /^10\.\d{4,9}\/\S+$/.test(sharedText);
+    if (looksLikeSource && els.sourceUrlInput) {
+      els.sourceUrlInput.value = sharedText;
+      void handleFetchSource();
+    } else if (els.userInput) {
+      els.userInput.value = sharedText;
+    }
+  }
+
+  const onSharedIntent = (event) => {
+    void handleIncomingSharePayload(event?.detail);
+  };
+  win.addEventListener("axial-shared-intent", onSharedIntent);
+
   const ready = refreshConfig().then(async (cfg) => {
     await refreshBooksCatalog();
+    // Consume any Share-to-Axial payload queued before DOM ready or passed via ?share=
+    if (win.__AXIAL_PENDING_SHARE__) {
+      await handleIncomingSharePayload(win.__AXIAL_PENDING_SHARE__);
+    } else if (win.location?.search) {
+      try {
+        const params = new URLSearchParams(win.location.search);
+        const sharedParam = params.get("share");
+        if (sharedParam) {
+          await handleIncomingSharePayload({ text: sharedParam });
+        }
+      } catch {}
+    }
     // Launch the quick spotlight tour automatically on first run (outside headless test harnesses)
     const isRealViewport = (win.innerWidth || 0) > 0 && !options.disableAutoTour && !win.__AXIAL_DISABLE_AUTO_TOUR__;
     if (!hasSeenTour && isRealViewport && els.tourOverlay) {
@@ -3687,6 +3762,7 @@ export function initApp(doc = document, win = window, options = {}) {
   return {
     ready,
     destroy() {
+      win.removeEventListener("axial-shared-intent", onSharedIntent);
       cancelChapterAutoRoll();
       clearTouchBrakeTimer();
       timerGuard.cancel();

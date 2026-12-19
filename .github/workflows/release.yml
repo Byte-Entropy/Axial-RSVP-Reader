@@ -84,6 +84,7 @@ jobs:
             printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n' > "gen/android/app/src/main/res/mipmap-anydpi-v26/${name}.xml"
           done
           printf '<resources xmlns:tools="http://schemas.android.com/tools">\n    <style name="Theme.axial" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:statusBarColor">#050506</item>\n        <item name="android:navigationBarColor">#050506</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>\n    </style>\n</resources>\n' > gen/android/app/src/main/res/values/themes.xml
+          python3 ../dependencies/patch_android_share_intent.py
           cargo tauri android build --apk --debug --target aarch64
 
       - name: Locate APK
@@ -96,6 +97,13 @@ jobs:
           fi
           cp "$APK_PATH" Axial-android-arm64.apk
           echo "path=Axial-android-arm64.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Android APK Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Axial-android-arm64-apk
+          path: ${{ steps.apk.outputs.path }}
+          retention-days: 14
 
       - name: Upload Android APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

@@ -119,6 +119,11 @@ cat > "$ANDROID_RES/values/themes.xml" <<'EOF'
 </resources>
 EOF
 
+echo "==> Patching Android Share-to-Axial intent filters..."
+if command -v python3 >/dev/null 2>&1; then
+  python3 "$REPO_ROOT/dependencies/patch_android_share_intent.py"
+fi
+
 echo "==> Building Android ARM64 debug APK (16KB aligned)..."
 run_high_priority cargo tauri android build --apk --debug --target aarch64
 
