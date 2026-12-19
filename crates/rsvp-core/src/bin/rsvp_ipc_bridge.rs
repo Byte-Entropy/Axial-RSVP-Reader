@@ -190,6 +190,26 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             service.cancel_file_upload(upload_id);
             Ok(serde_json::Value::Null)
         }
+        "get_ocr_status" => Ok(serde_json::to_value(service.get_ocr_status()).unwrap()),
+        "ocr_book_chapter" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let chapter_index = req.args["chapter_index"].as_u64().unwrap_or(0) as usize;
+            let index = service.ocr_book_chapter(book_id, chapter_index)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "hydrate_chapter_ocr" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let chapter_index = req.args["chapter_index"].as_u64().unwrap_or(0) as usize;
+            let text = req.args["text"]
+                .as_str()
+                .ok_or_else(|| "missing text".to_string())?;
+            let index = service.hydrate_chapter_ocr(book_id, chapter_index, text.to_string())?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
         "delete_book" => {
             let book_id = req.args["book_id"]
                 .as_str()

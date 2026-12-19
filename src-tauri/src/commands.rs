@@ -100,17 +100,27 @@ pub async fn import_book(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn import_book_b64(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     filename: String,
     bytes_b64: String,
 ) -> Result<BookIndex, String> {
+    use tauri::Emitter;
+    let _ = app.emit("book-index-progress", serde_json::json!({ "stage": "decoding", "filename": &filename }));
+    let fname_bg = filename.clone();
+    let app_bg = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let bytes = rsvp_core::ingest::decode_base64(&bytes_b64)?;
-        rsvp_core::books::index_book_from_file(&filename, &bytes)
+        let _ = app_bg.emit("book-index-progress", serde_json::json!({ "stage": "extracting", "filename": &fname_bg }));
+        let indexed = rsvp_core::books::index_book_from_file(&fname_bg, &bytes)?;
+        let _ = app_bg.emit("book-index-progress", serde_json::json!({ "stage": "caching", "chapters": indexed.chapters.len(), "filename": &fname_bg }));
+        Ok::<_, String>(indexed)
     })
     .await
     .map_err(|e| format!("Background book indexing failed: {e}"))??;
-    lock_service(&state)?.commit_indexed_book(payload)
+    let committed = lock_service(&state)?.commit_indexed_book(payload)?;
+    let _ = app.emit("book-index-progress", serde_json::json!({ "stage": "ready", "chapters": committed.chapters.len(), "filename": &filename }));
+    Ok(committed)
 }
 
 #[tauri::command]
@@ -145,25 +155,65 @@ pub async fn finish_file_upload(
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn finish_book_upload(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     upload_id: String,
 ) -> Result<BookIndex, String> {
+    use tauri::Emitter;
     let (filename, path) = lock_service(&state)?.take_staged_upload(&upload_id)?;
+    let _ = app.emit("book-index-progress", serde_json::json!({ "stage": "extracting", "filename": &filename }));
+    let fname_bg = filename.clone();
+    let app_bg = app.clone();
     let payload = tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&path)
             .map_err(|e| format!("Failed reading staged book upload: {e}"))?;
         let _ = std::fs::remove_file(&path);
-        rsvp_core::books::index_book_from_file(&filename, &bytes)
+        let indexed = rsvp_core::books::index_book_from_file(&fname_bg, &bytes)?;
+        let _ = app_bg.emit("book-index-progress", serde_json::json!({ "stage": "caching", "chapters": indexed.chapters.len(), "filename": &fname_bg }));
+        Ok::<_, String>(indexed)
     })
     .await
     .map_err(|e| format!("Background book indexing failed: {e}"))??;
-    lock_service(&state)?.commit_indexed_book(payload)
+    let committed = lock_service(&state)?.commit_indexed_book(payload)?;
+    let _ = app.emit("book-index-progress", serde_json::json!({ "stage": "ready", "chapters": committed.chapters.len(), "filename": &filename }));
+    Ok(committed)
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn cancel_file_upload(state: State<'_, AppState>, upload_id: String) -> Result<(), String> {
     lock_service(&state)?.cancel_file_upload(&upload_id);
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_ocr_status(state: State<'_, AppState>) -> Result<rsvp_core::ocr::OcrCapability, String> {
+    Ok(lock_service(&state)?.get_ocr_status())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn ocr_book_chapter(
+    state: State<'_, AppState>,
+    book_id: String,
+    chapter_index: usize,
+) -> Result<BookIndex, String> {
+    let (pdf_path, start_p, end_p) =
+        lock_service(&state)?.prepare_chapter_ocr(&book_id, chapter_index)?;
+    let extracted = tauri::async_runtime::spawn_blocking(move || {
+        rsvp_core::ocr::ocr_pdf_page_range(&pdf_path, start_p, end_p)
+    })
+    .await
+    .map_err(|e| format!("Background OCR failed: {e}"))??;
+    lock_service(&state)?.hydrate_chapter_ocr(&book_id, chapter_index, extracted)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn hydrate_chapter_ocr(
+    state: State<'_, AppState>,
+    book_id: String,
+    chapter_index: usize,
+    text: String,
+) -> Result<BookIndex, String> {
+    lock_service(&state)?.hydrate_chapter_ocr(&book_id, chapter_index, text)
 }
 
 #[tauri::command(rename_all = "snake_case")]

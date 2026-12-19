@@ -335,4 +335,33 @@ fn epub_toc_ncx_titles_zlib_cache_and_chunked_streaming_upload_work() {
     assert_eq!(hits[0].chapter_title, "II. Heart of Gold");
 }
 
+#[test]
+fn hybrid_ocr_status_and_lazy_chapter_hydration_persist_to_compressed_cache() {
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+
+    let cap = svc.get_ocr_status();
+    assert!(!cap.engine.is_empty());
+
+    // Import a book and hydrate Chapter 0 via OCR text -> replaces cache & updates word count
+    let indexed = svc
+        .import_book("scan_demo.txt", b"Chapter 1\nPlaceholder text.\n\nChapter 2\nSecond chapter.")
+        .unwrap();
+    let hydrated = svc
+        .hydrate_chapter_ocr(
+            &indexed.summary.id,
+            0,
+            "Hydrated scanned text recovered cleanly by hybrid OCR engine.".to_string(),
+        )
+        .unwrap();
+    assert!(!hydrated.chapters[0].needs_ocr);
+    assert!(hydrated.chapters[0].word_count >= 8);
+    assert!(hydrated.chapters[0].preview.contains("Hydrated scanned text"));
+
+    let hits = svc.search_book(&indexed.summary.id, "recovered", 5).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].chapter_index, 0);
+}
+
+
 

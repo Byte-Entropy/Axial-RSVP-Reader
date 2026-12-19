@@ -281,6 +281,50 @@ impl AppService {
         self.import_book(&filename, &bytes)
     }
 
+    pub fn get_ocr_status(&self) -> crate::ocr::OcrCapability {
+        crate::ocr::detect_ocr_capability()
+    }
+
+    pub fn prepare_chapter_ocr(
+        &self,
+        book_id: &str,
+        chapter_index: usize,
+    ) -> Result<(PathBuf, usize, usize), String> {
+        let index = self.books.get_book_index(book_id)?;
+        let ch = index
+            .chapters
+            .get(chapter_index)
+            .ok_or_else(|| format!("Chapter {chapter_index} out of range"))?;
+        let start_p = ch.page_start.unwrap_or(1);
+        let end_p = ch.page_end.unwrap_or(start_p);
+        let pdf_path = self.books.source_pdf_path(book_id);
+        Ok((pdf_path, start_p, end_p))
+    }
+
+    pub fn hydrate_chapter_ocr(
+        &mut self,
+        book_id: &str,
+        chapter_index: usize,
+        ocr_text: String,
+    ) -> Result<BookIndex, String> {
+        let trimmed = ocr_text.trim();
+        if trimmed.is_empty() {
+            return Err("OCR text cannot be empty".to_string());
+        }
+        self.books
+            .overwrite_chapter_text(book_id, chapter_index, trimmed.to_string())
+    }
+
+    pub fn ocr_book_chapter(
+        &mut self,
+        book_id: &str,
+        chapter_index: usize,
+    ) -> Result<BookIndex, String> {
+        let (pdf_path, start_p, end_p) = self.prepare_chapter_ocr(book_id, chapter_index)?;
+        let extracted = crate::ocr::ocr_pdf_page_range(&pdf_path, start_p, end_p)?;
+        self.hydrate_chapter_ocr(book_id, chapter_index, extracted)
+    }
+
     pub fn open_book_chapter(
         &mut self,
         book_id: &str,

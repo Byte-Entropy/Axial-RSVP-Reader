@@ -3,6 +3,7 @@
 pub mod books;
 pub mod ingest;
 pub mod math;
+pub mod ocr;
 pub mod orp;
 pub mod pacer;
 pub mod remote;

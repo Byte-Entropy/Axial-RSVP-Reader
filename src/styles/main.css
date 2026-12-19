@@ -2544,6 +2544,22 @@ kbd {
   min-width: 180px;
 }
 
+.chapter-ocr-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.chapter-ocr-row .chapter-item-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.chapter-ocr-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 /* Collapse history rows smoothly on Delete All */
 .history-item.is-collapsing {
   opacity: 0;

@@ -973,9 +973,74 @@ export function initApp(doc = document, win = window, options = {}) {
         void openBookChapter(summary.id, ch.index, startWord);
       });
 
-      li.appendChild(btn);
+      if (ch.needs_ocr) {
+        const rowWrap = doc.createElement("div");
+        rowWrap.className = "chapter-ocr-row";
+        rowWrap.appendChild(btn);
+        const ocrBtn = doc.createElement("button");
+        ocrBtn.type = "button";
+        ocrBtn.className = "btn btn-tonal btn-sm chapter-ocr-btn";
+        ocrBtn.textContent = "Run OCR";
+        ocrBtn.title = "Extract text from scanned pages in this chapter and cache locally";
+        ocrBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          void runChapterOcr(summary.id, ch.index, ocrBtn);
+        });
+        rowWrap.appendChild(ocrBtn);
+        li.appendChild(rowWrap);
+      } else {
+        li.appendChild(btn);
+      }
       els.bookChaptersList.appendChild(li);
     }
+  }
+
+  async function runChapterOcr(bookId, chapterIdx, triggerBtn = null) {
+    try {
+      showBooksError("");
+      if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = "OCR…";
+      }
+      setBookIndexing(true, `Running lazy OCR on Chapter ${chapterIdx + 1}…`);
+      const updated = await invoke("ocr_book_chapter", {
+        book_id: bookId,
+        chapter_index: chapterIdx,
+      });
+      inspectedBookIndex = updated;
+      await refreshBooksCatalog();
+      renderBookDetail();
+    } catch (err) {
+      showBooksError(String(err));
+    } finally {
+      setBookIndexing(false);
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = "Run OCR";
+      }
+    }
+  }
+
+  // Subscribe to Tauri progressive book-index-progress events when running in Tauri runtime
+  try {
+    const tauriListen = win.__TAURI__?.event?.listen;
+    if (typeof tauriListen === "function") {
+      void tauriListen("book-index-progress", (evt) => {
+        const p = evt?.payload || {};
+        if (!isIndexingBook) return;
+        const name = p.filename ? `"${p.filename}"` : "book";
+        if (p.stage === "decoding") {
+          setBookIndexing(true, `Decoding ${name}…`);
+        } else if (p.stage === "extracting") {
+          setBookIndexing(true, `Extracting pages & chapters from ${name}…`);
+        } else if (p.stage === "caching") {
+          const chCount = p.chapters ? ` (${p.chapters} chapters)` : "";
+          setBookIndexing(true, `Compressing & caching ${name}${chCount}…`);
+        }
+      });
+    }
+  } catch {
+    // Ignore outside Tauri runtime
   }
 
   function renderBooksShelf() {
