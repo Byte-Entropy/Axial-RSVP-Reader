@@ -45,6 +45,8 @@ pub fn run() {
             commands::get_ocr_status,
             commands::ocr_book_chapter,
             commands::hydrate_chapter_ocr,
+            commands::hydrate_book_chapters,
+            commands::read_book_source_chunk,
             commands::delete_book,
             commands::open_book_chapter,
             commands::search_book,

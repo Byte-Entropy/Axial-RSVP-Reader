@@ -1,6 +1,8 @@
 use std::sync::Mutex;
 
-use rsvp_core::books::{BookIndex, BookSearchHit, LibraryCatalog};
+use rsvp_core::books::{
+    BookIndex, BookSearchHit, BookSourceChunk, ChapterHydrationInput, LibraryCatalog,
+};
 use rsvp_core::ingest::ParsedDocument;
 use rsvp_core::remote::RemoteResult;
 use rsvp_core::service::{AppService, BookBookmarkEntry, BookSessionStart, LoadedHistoryText};
@@ -214,6 +216,29 @@ pub fn hydrate_chapter_ocr(
     text: String,
 ) -> Result<BookIndex, String> {
     lock_service(&state)?.hydrate_chapter_ocr(&book_id, chapter_index, text)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn hydrate_book_chapters(
+    state: State<'_, AppState>,
+    book_id: String,
+    updates: Vec<ChapterHydrationInput>,
+) -> Result<BookIndex, String> {
+    lock_service(&state)?.hydrate_book_chapters(&book_id, updates)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn read_book_source_chunk(
+    state: State<'_, AppState>,
+    book_id: String,
+    offset: u64,
+    max_bytes: Option<usize>,
+) -> Result<BookSourceChunk, String> {
+    lock_service(&state)?.read_book_source_chunk(
+        &book_id,
+        offset,
+        max_bytes.unwrap_or(1_572_864),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]

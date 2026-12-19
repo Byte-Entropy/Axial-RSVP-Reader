@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::books::{
-    index_book_from_file, ActiveBookContext, BookIndex, BookSearchHit, BookStore,
-    IndexedBookPayload, LibraryCatalog, UploadStaging,
+    index_book_from_file, ActiveBookContext, BookIndex, BookSearchHit, BookSourceChunk, BookStore,
+    ChapterHydrationInput, IndexedBookPayload, LibraryCatalog, UploadStaging,
 };
 use crate::ingest::{decode_base64, parse_file, ParsedDocument};
 use crate::pacer::PacingConfig;
@@ -338,6 +338,23 @@ impl AppService {
         let (pdf_path, start_p, end_p) = self.prepare_chapter_ocr(book_id, chapter_index)?;
         let extracted = crate::ocr::ocr_pdf_page_range(&pdf_path, start_p, end_p)?;
         self.hydrate_chapter_ocr(book_id, chapter_index, extracted)
+    }
+
+    pub fn hydrate_book_chapters(
+        &mut self,
+        book_id: &str,
+        updates: Vec<ChapterHydrationInput>,
+    ) -> Result<BookIndex, String> {
+        self.books.overwrite_chapters_batch(book_id, updates)
+    }
+
+    pub fn read_book_source_chunk(
+        &self,
+        book_id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<BookSourceChunk, String> {
+        self.books.read_source_pdf_chunk(book_id, offset, max_bytes)
     }
 
     pub fn open_book_chapter(

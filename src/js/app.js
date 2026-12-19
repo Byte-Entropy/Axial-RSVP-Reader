@@ -1,10 +1,12 @@
 import { invoke } from "./api.js";
 import { renderSpeedChart } from "./chart.js";
+import { createPdfOcrPipeline } from "./pdf_ocr.js";
 import { createTimerGuard, formatProgress, sanitizeWpm } from "./reader.js";
 
 export function initApp(doc = document, win = window, options = {}) {
   const countdownIntervalMs = options.countdownIntervalMs ?? 1000;
   const autoRollDelayMs = options.autoRollDelayMs ?? 2000;
+  const pdfOcr = options.pdfOcr || createPdfOcrPipeline({ invoke, win, doc });
   const timerGuard = createTimerGuard(
     options.setTimeout ?? win.setTimeout.bind(win),
     options.clearTimeout ?? win.clearTimeout.bind(win)
@@ -1030,12 +1032,86 @@ export function initApp(doc = document, win = window, options = {}) {
         triggerBtn.disabled = true;
         triggerBtn.textContent = "OCR…";
       }
-      setBookIndexing(true, `Running lazy OCR on Chapter ${chapterIdx + 1}…`);
-      const updated = await invoke("ocr_book_chapter", {
-        book_id: bookId,
-        chapter_index: chapterIdx,
-      });
-      inspectedBookIndex = updated;
+      const chMeta = inspectedBookIndex?.chapters?.find((c) => c.index === chapterIdx);
+      const startPage = chMeta?.page_start ?? 1;
+      const endPage = chMeta?.page_end ?? startPage;
+
+      // 1. If the book still has multiple chapters flagged needs_ocr, probe once with bundled PDF.js
+      //    (<200 ms) so digital PDFs with complex CID fonts recover ALL chapters immediately!
+      const pendingCount = (inspectedBookIndex?.chapters || []).filter((c) => c.needs_ocr).length;
+      if (pendingCount >= 2 && typeof pdfOcr.loadBookSourcePdf === "function") {
+        try {
+          setBookIndexing(true, `Checking PDF text layer with PDF.js…`);
+          const srcBytes = await pdfOcr.loadBookSourcePdf(bookId, (msg) =>
+            setBookIndexing(true, msg)
+          );
+          const bulkUpdates = await pdfOcr.recoverDigitalPdfBook(
+            srcBytes,
+            inspectedBookIndex,
+            (msg) => setBookIndexing(true, msg)
+          );
+          if (bulkUpdates.length > 0) {
+            setBookIndexing(
+              true,
+              `Caching ${bulkUpdates.length} recovered chapter${bulkUpdates.length === 1 ? "" : "s"}…`
+            );
+            const updatedAll = await invoke("hydrate_book_chapters", {
+              book_id: bookId,
+              updates: bulkUpdates,
+            });
+            inspectedBookIndex = updatedAll;
+            if (!updatedAll.chapters.some((c) => c.needs_ocr)) {
+              pdfOcr.clearCachedSource?.(bookId);
+            }
+            await refreshBooksCatalog();
+            renderBookDetail();
+            return;
+          }
+        } catch {
+          // Fall through to single-chapter OCR below
+        }
+      }
+
+      // 2. Try fast desktop native Tesseract CLI if available on host OS
+      let nativeSucceeded = false;
+      try {
+        const cap = await invoke("get_ocr_status");
+        if (cap?.available) {
+          setBookIndexing(true, `Running native Tesseract OCR on Chapter ${chapterIdx + 1}…`);
+          const updated = await invoke("ocr_book_chapter", {
+            book_id: bookId,
+            chapter_index: chapterIdx,
+          });
+          inspectedBookIndex = updated;
+          nativeSucceeded = true;
+        }
+      } catch {
+        // Fall back seamlessly to bundled on-device PDF.js + Tesseract.js WASM
+      }
+
+      // 3. Universal out-of-the-box fallback: bundled PDF.js + Tesseract.js WASM (all 5 platforms!)
+      if (!nativeSucceeded) {
+        setBookIndexing(
+          true,
+          `Running on-device Tesseract OCR on Chapter ${chapterIdx + 1}…`
+        );
+        const extractedText = await pdfOcr.extractOrOcrChapter(
+          bookId,
+          startPage,
+          endPage,
+          (msg) => setBookIndexing(true, msg)
+        );
+        const updated = await invoke("hydrate_chapter_ocr", {
+          book_id: bookId,
+          chapter_index: chapterIdx,
+          text: extractedText,
+        });
+        inspectedBookIndex = updated;
+      }
+
+      if (inspectedBookIndex && !inspectedBookIndex.chapters.some((c) => c.needs_ocr)) {
+        pdfOcr.clearCachedSource?.(bookId);
+      }
       await refreshBooksCatalog();
       renderBookDetail();
     } catch (err) {
@@ -1441,6 +1517,8 @@ export function initApp(doc = document, win = window, options = {}) {
       showBooksError("");
       setBookIndexing(true, `Preparing "${file.name}"…`);
       let indexed;
+      let rawPdfBuf = null;
+      const isPdf = /\.pdf$/i.test(file.name || "");
       if ((file.size || 0) > STREAM_CHUNK_BYTES && typeof file.slice === "function") {
         const uploadId = await streamFileChunks(file, (pct) => {
           setBookIndexing(true, `Streaming "${file.name}" (${pct}%)…`);
@@ -1449,13 +1527,40 @@ export function initApp(doc = document, win = window, options = {}) {
         indexed = await invoke("finish_book_upload", { upload_id: uploadId });
       } else {
         setBookIndexing(true, `Indexing "${file.name}" into compressed chapters…`);
-        const buf = await file.arrayBuffer();
-        const bytes_b64 = arrayBufferToBase64(buf);
+        rawPdfBuf = await file.arrayBuffer();
+        const bytes_b64 = arrayBufferToBase64(rawPdfBuf);
         indexed = await invoke("import_book_b64", {
           filename: file.name,
           bytes_b64,
         });
       }
+
+      // If Rust detected 0-word/CIDFont pages on a PDF, immediately probe with bundled PDF.js
+      // (<200 ms for scanned books; extracts full selectable text for complex digital eBook PDFs!)
+      if (isPdf && (indexed?.summary?.scanned_pages_count || 0) > 0) {
+        try {
+          setBookIndexing(true, `Checking PDF text layer with PDF.js…`);
+          const pdfBytes = rawPdfBuf
+            ? new Uint8Array(rawPdfBuf)
+            : new Uint8Array(await file.arrayBuffer());
+          const updates = await pdfOcr.recoverDigitalPdfBook(pdfBytes, indexed, (msg) =>
+            setBookIndexing(true, msg)
+          );
+          if (updates.length > 0) {
+            setBookIndexing(
+              true,
+              `Compressing & caching ${updates.length} chapter${updates.length === 1 ? "" : "s"}…`
+            );
+            indexed = await invoke("hydrate_book_chapters", {
+              book_id: indexed.summary.id,
+              updates,
+            });
+          }
+        } catch {
+          // Keep indexed chapters with needs_ocr so user can run per-chapter Tesseract OCR
+        }
+      }
+
       inspectedBookIndex = indexed;
       if (els.chapterSearchInput) els.chapterSearchInput.value = "";
       clearBookFullSearch();
@@ -2648,6 +2753,8 @@ export function initApp(doc = document, win = window, options = {}) {
 
   async function ingestUploadedFile(file) {
     if (!file) return;
+    const isPdf = /\.pdf$/i.test(file.name || "");
+    let rawBuf = null;
     try {
       showError("");
       showArxivBanner(null);
@@ -2656,8 +2763,8 @@ export function initApp(doc = document, win = window, options = {}) {
         const uploadId = await streamFileChunks(file);
         docResult = await invoke("finish_file_upload", { upload_id: uploadId });
       } else {
-        const buf = await file.arrayBuffer();
-        const bytes_b64 = arrayBufferToBase64(buf);
+        rawBuf = await file.arrayBuffer();
+        const bytes_b64 = arrayBufferToBase64(rawBuf);
         try {
           docResult = await invoke("ingest_file_b64", {
             filename: file.name,
@@ -2665,7 +2772,7 @@ export function initApp(doc = document, win = window, options = {}) {
           });
         } catch (err) {
           if (String(err).includes("unknown command")) {
-            const bytes = Array.from(new Uint8Array(buf));
+            const bytes = Array.from(new Uint8Array(rawBuf));
             docResult = await invoke("ingest_file", {
               filename: file.name,
               bytes,
@@ -2680,6 +2787,20 @@ export function initApp(doc = document, win = window, options = {}) {
         showArxivBanner(docResult.detected_arxiv_id);
       }
     } catch (err) {
+      if (isPdf && typeof pdfOcr.extractQuickReadPdf === "function") {
+        try {
+          const pdfBytes = rawBuf
+            ? new Uint8Array(rawBuf)
+            : new Uint8Array(await file.arrayBuffer());
+          const recovered = await pdfOcr.extractQuickReadPdf(pdfBytes);
+          els.userInput.value = recovered;
+          showError("");
+          return;
+        } catch (pdfErr) {
+          showError(String(pdfErr?.message || pdfErr));
+          return;
+        }
+      }
       showError(String(err));
     }
   }

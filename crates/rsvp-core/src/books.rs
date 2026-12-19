@@ -95,6 +95,20 @@ pub struct BookSearchHit {
     pub snippet: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChapterHydrationInput {
+    pub chapter_index: usize,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BookSourceChunk {
+    pub bytes_b64: String,
+    pub total_bytes: u64,
+    pub next_offset: u64,
+    pub eof: bool,
+}
+
 /// Intermediate parsed book produced off the UI/mutex thread before committing to disk cache.
 #[derive(Debug, Clone)]
 pub struct IndexedBookPayload {
@@ -1005,6 +1019,115 @@ impl BookStore {
         self.write_index_atomic(&index)?;
         self.upsert_catalog_summary(index.summary.clone())?;
         Ok(index)
+    }
+
+    /// Atomically hydrates multiple chapters at once (e.g., after PDF.js recovers all chapters
+    /// of a digital PDF with complex CID fonts), updating `.zlib` caches and cleaning up `source.pdf`
+    /// once no chapters require OCR.
+    pub fn overwrite_chapters_batch(
+        &mut self,
+        book_id: &str,
+        updates: Vec<ChapterHydrationInput>,
+    ) -> Result<BookIndex, String> {
+        let mut index = self.get_book_index(book_id)?;
+        let mut changed = 0usize;
+
+        for upd in updates {
+            if upd.chapter_index >= index.chapters.len() {
+                continue;
+            }
+            let trimmed = upd.text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let ch_path = self.chapter_zlib_path(book_id, upd.chapter_index);
+            write_chapter_compressed(&ch_path, trimmed)?;
+            if upd.chapter_index == 0 {
+                self.insert_ram_cache(book_id, upd.chapter_index, trimmed.to_string());
+            } else {
+                // Evict stale RAM entry if present so next open loads fresh text
+                let key = (book_id.to_string(), upd.chapter_index);
+                if let Some(pos) = self.ram_cache.iter().position(|(k, _)| *k == key) {
+                    self.ram_cache.remove(pos);
+                }
+            }
+            let wc = trimmed.split_whitespace().count();
+            let ch = &mut index.chapters[upd.chapter_index];
+            ch.word_count = wc;
+            ch.preview = make_chapter_preview(trimmed);
+            ch.needs_ocr = false;
+            if ch.title.ends_with(" (Scanned)") {
+                ch.title = ch.title.trim_end_matches(" (Scanned)").to_string();
+            }
+            changed += 1;
+        }
+
+        if changed == 0 {
+            return Ok(index);
+        }
+
+        let total_words: usize = index.chapters.iter().map(|c| c.word_count).sum();
+        let mut running = 0usize;
+        for c in &mut index.chapters {
+            c.start_word_global = running;
+            c.percent = ((running * 100) / total_words.max(1)).min(100) as u8;
+            running += c.word_count;
+        }
+        index.summary.total_words = total_words;
+        let remaining_ocr_chapters = index.chapters.iter().filter(|c| c.needs_ocr).count();
+        if remaining_ocr_chapters == 0 {
+            index.summary.scanned_pages_count = 0;
+            let _ = fs::remove_file(self.source_pdf_path(book_id));
+        }
+
+        self.write_index_atomic(&index)?;
+        self.upsert_catalog_summary(index.summary.clone())?;
+        Ok(index)
+    }
+
+    /// Reads a base64-encoded chunk of the retained `source.pdf` for in-app PDF.js / Tesseract.js
+    /// rendering without blowing WebView IPC memory limits.
+    pub fn read_source_pdf_chunk(
+        &self,
+        book_id: &str,
+        offset: u64,
+        max_bytes: usize,
+    ) -> Result<BookSourceChunk, String> {
+        use std::io::{Read, Seek, SeekFrom};
+        let path = self.source_pdf_path(book_id);
+        if !path.exists() {
+            return Err("Original source PDF is no longer cached for this book.".to_string());
+        }
+        let mut file =
+            fs::File::open(&path).map_err(|e| format!("Failed opening source PDF: {e}"))?;
+        let total_bytes = file
+            .metadata()
+            .map_err(|e| format!("Failed reading source PDF metadata: {e}"))?
+            .len();
+        if offset >= total_bytes {
+            return Ok(BookSourceChunk {
+                bytes_b64: String::new(),
+                total_bytes,
+                next_offset: total_bytes,
+                eof: true,
+            });
+        }
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|e| format!("Failed seeking source PDF: {e}"))?;
+        let cap = max_bytes.clamp(64 * 1024, 3 * 1024 * 1024);
+        let remaining = (total_bytes - offset) as usize;
+        let to_read = remaining.min(cap);
+        let mut buf = vec![0u8; to_read];
+        file.read_exact(&mut buf)
+            .map_err(|e| format!("Failed reading source PDF chunk: {e}"))?;
+        let next_offset = offset + to_read as u64;
+        let eof = next_offset >= total_bytes;
+        Ok(BookSourceChunk {
+            bytes_b64: crate::ingest::encode_base64(&buf),
+            total_bytes,
+            next_offset,
+            eof,
+        })
     }
 
     fn upsert_catalog_summary(&self, summary: BookSummary) -> Result<(), String> {

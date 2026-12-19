@@ -2576,7 +2576,7 @@ kbd {
   margin-top: 10px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-canvas);
   max-height: 240px;
   overflow-y: auto;
 }
@@ -2611,12 +2611,12 @@ kbd {
 
 .book-search-hit-btn:hover {
   background: var(--text-primary);
-  color: var(--bg-app);
+  color: var(--on-primary);
 }
 
 .book-search-hit-btn:hover .book-search-hit-meta,
 .book-search-hit-btn:hover .book-search-hit-snippet {
-  color: var(--bg-app);
+  color: var(--on-primary);
 }
 
 .book-search-hit-meta {
@@ -2626,7 +2626,7 @@ kbd {
   gap: 8px;
   font-size: 0.76rem;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2643,7 +2643,7 @@ kbd {
   padding: 3px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-canvas);
 }
 
 .book-detail-tab {
@@ -2656,7 +2656,7 @@ kbd {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
@@ -2670,11 +2670,11 @@ kbd {
 
 .book-detail-tab.is-active {
   background: var(--text-primary);
-  color: var(--bg-app);
+  color: var(--on-primary);
 }
 
 .book-detail-tab.is-active .tab-count {
-  background: var(--bg-app);
+  background: var(--on-primary);
   color: var(--text-primary);
 }
 
@@ -2719,7 +2719,7 @@ kbd {
   padding: 10px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-canvas);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -2730,12 +2730,12 @@ kbd {
 
 .book-bookmark-jump:hover {
   background: var(--text-primary);
-  color: var(--bg-app);
+  color: var(--on-primary);
   border-color: var(--text-primary);
 }
 
 .book-bookmark-jump:hover .book-bookmark-meta {
-  color: var(--bg-app);
+  color: var(--on-primary);
 }
 
 .book-bookmark-meta {
@@ -2752,7 +2752,7 @@ kbd {
 
 .badge.is-braking {
   background: var(--text-primary);
-  color: var(--bg-app);
+  color: var(--on-primary);
   border-color: var(--text-primary);
 }
 
@@ -2764,7 +2764,7 @@ kbd {
   padding: 8px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-canvas);
   font-variant-numeric: tabular-nums;
 }
 

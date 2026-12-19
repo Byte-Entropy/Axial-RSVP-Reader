@@ -464,5 +464,80 @@ fn adaptive_cruise_gently_ramps_wpm_every_250_words_up_to_cap() {
     assert_eq!(adjusted.target_wpm, 280);
 }
 
+#[test]
+fn batch_chapter_hydration_and_chunked_source_pdf_read_work() {
+    use lopdf::dictionary;
+    let dir = TempDir::new().unwrap();
+    let mut svc = AppService::new(dir.path().to_path_buf());
+
+    // Build a valid minimal 2-page PDF with NO text operators (triggers scanned/OCR mode)
+    let mut doc = lopdf::Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let mut kids = Vec::new();
+    for _ in 0..2 {
+        let content_id = doc.add_object(lopdf::Stream::new(lopdf::dictionary! {}, Vec::new()));
+        let page_id = doc.add_object(lopdf::dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => content_id,
+        });
+        kids.push(lopdf::Object::Reference(page_id));
+    }
+    doc.objects.insert(
+        pages_id,
+        lopdf::Object::Dictionary(lopdf::dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids,
+            "Count" => 2,
+        }),
+    );
+    let catalog_id = doc.add_object(lopdf::dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    doc.trailer.set("Root", catalog_id);
+    let mut pdf_bytes = Vec::new();
+    doc.save_to(&mut pdf_bytes).unwrap();
+
+    let indexed = svc.import_book("scanned_book.pdf", &pdf_bytes).unwrap();
+    assert_eq!(indexed.summary.scanned_pages_count, 2);
+    assert!(indexed.chapters[0].needs_ocr);
+
+    // Stream source.pdf back in chunks via read_book_source_chunk and verify exact byte parity
+    let mut assembled = Vec::new();
+    let mut offset = 0u64;
+    loop {
+        let chunk = svc
+            .read_book_source_chunk(&indexed.summary.id, offset, 64 * 1024)
+            .unwrap();
+        assembled.extend_from_slice(&rsvp_core::ingest::decode_base64(&chunk.bytes_b64).unwrap());
+        offset = chunk.next_offset;
+        if chunk.eof {
+            break;
+        }
+    }
+    assert_eq!(assembled, pdf_bytes);
+
+    // Batch hydrate chapters -> clears needs_ocr, updates total_words, deletes source.pdf
+    let hydrated = svc
+        .hydrate_book_chapters(
+            &indexed.summary.id,
+            vec![rsvp_core::books::ChapterHydrationInput {
+                chapter_index: 0,
+                text: "Recovered text from PDF.js and Tesseract WASM pipeline.".to_string(),
+            }],
+        )
+        .unwrap();
+    assert_eq!(hydrated.summary.scanned_pages_count, 0);
+    assert!(!hydrated.chapters[0].needs_ocr);
+    assert!(hydrated.summary.total_words >= 8);
+    assert!(
+        svc.read_book_source_chunk(&indexed.summary.id, 0, 64 * 1024)
+            .is_err(),
+        "source.pdf should be cleaned up once all chapters are hydrated"
+    );
+}
+
 
 

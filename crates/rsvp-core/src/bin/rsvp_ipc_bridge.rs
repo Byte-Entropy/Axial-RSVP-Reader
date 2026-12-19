@@ -221,6 +221,25 @@ fn handle(service: &mut AppService, req: Request) -> Result<Value, String> {
             let index = service.hydrate_chapter_ocr(book_id, chapter_index, text.to_string())?;
             Ok(serde_json::to_value(index).unwrap())
         }
+        "hydrate_book_chapters" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let updates: Vec<rsvp_core::books::ChapterHydrationInput> =
+                serde_json::from_value(req.args["updates"].clone())
+                    .map_err(|e| format!("invalid updates: {e}"))?;
+            let index = service.hydrate_book_chapters(book_id, updates)?;
+            Ok(serde_json::to_value(index).unwrap())
+        }
+        "read_book_source_chunk" => {
+            let book_id = req.args["book_id"]
+                .as_str()
+                .ok_or_else(|| "missing book_id".to_string())?;
+            let offset = req.args["offset"].as_u64().unwrap_or(0);
+            let max_bytes = req.args["max_bytes"].as_u64().unwrap_or(1_572_864) as usize;
+            let chunk = service.read_book_source_chunk(book_id, offset, max_bytes)?;
+            Ok(serde_json::to_value(chunk).unwrap())
+        }
         "delete_book" => {
             let book_id = req.args["book_id"]
                 .as_str()

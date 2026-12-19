@@ -771,3 +771,90 @@ test("E2E: Share-to-Axial intent loads shared text into Quick Read and shared fi
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("E2E: Run OCR uses in-app PDF.js + Tesseract.js fallback and hydrates chapter into compressed cache", async () => {
+  const binPath = buildBridgeBinary();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "axial-tesseract-e2e-"));
+  const bridge = createRustBridgeTransport(binPath, tempDir);
+  // Force get_ocr_status -> unavailable so the UI exercises the cross-platform in-app Tesseract.js path
+  setTransport((cmd, args) => {
+    if (cmd === "get_ocr_status") {
+      return Promise.resolve({ available: false, engine: "none", note: "Using bundled WASM" });
+    }
+    return bridge.invoke(cmd, args);
+  });
+
+  const html = fs.readFileSync(INDEX_HTML_PATH, "utf-8");
+  const win = new Window({ url: "http://localhost/" });
+  win.document.write(html);
+
+  let ocrCalls = 0;
+  const mockPdfOcr = {
+    async loadBookSourcePdf(bookId) {
+      const chunk = await bridge.invoke("read_book_source_chunk", {
+        book_id: bookId,
+        offset: 0,
+        max_bytes: 65536,
+      });
+      return Buffer.from(chunk.bytes_b64, "base64");
+    },
+    async recoverDigitalPdfBook() {
+      return []; // Simulate true scanned PDF (no selectable text layer)
+    },
+    async extractOrOcrChapter(bookId, startPage, endPage, onProgress) {
+      ocrCalls += 1;
+      onProgress?.(`Tesseract OCR p.${startPage} (100%)`);
+      return "Ford Prefect knew where his towel was at all times.";
+    },
+    clearCachedSource() {},
+  };
+
+  const app = initApp(win.document, win, { countdownIntervalMs: 10, pdfOcr: mockPdfOcr });
+  await app.ready;
+
+  try {
+    const doc = win.document;
+    // Build a valid 1-page blank PDF with exact xref byte offsets so Rust indexes it as needs_ocr: true
+    const objs = [
+      "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+      "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+      "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >> endobj\n",
+      "4 0 obj << /Length 0 >> stream\n\nendstream endobj\n",
+    ];
+    let blankPdf = "%PDF-1.4\n";
+    const offsets = [0];
+    for (const o of objs) {
+      offsets.push(Buffer.byteLength(blankPdf, "utf-8"));
+      blankPdf += o;
+    }
+    const xrefPos = Buffer.byteLength(blankPdf, "utf-8");
+    blankPdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objs.length; i++) {
+      blankPdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    }
+    blankPdf += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+    const indexed = await bridge.invoke("import_book_b64", {
+      filename: "scanned_guide.pdf",
+      bytes_b64: Buffer.from(blankPdf, "utf-8").toString("base64"),
+    });
+    assert.equal(indexed.chapters[0].needs_ocr, true);
+
+    doc.getElementById("tab-books-btn").click();
+    await waitFor(() => doc.querySelectorAll("#books-list .book-card").length === 1);
+    doc.querySelector("#books-list .book-chapters-btn").click();
+    await waitFor(() => doc.querySelectorAll("#book-chapters-list .chapter-ocr-btn").length === 1);
+
+    // Tap "Run OCR" -> runs bundled Tesseract.js path and caches recovered text cleanly
+    doc.querySelector("#book-chapters-list .chapter-ocr-btn").click();
+    await waitFor(() => doc.querySelectorAll("#book-chapters-list .chapter-ocr-btn").length === 0);
+    assert.equal(ocrCalls, 1);
+    assert.ok(doc.getElementById("book-chapters-list").textContent.includes("Ford Prefect"));
+    assert.ok(doc.getElementById("books-error").classList.contains("hidden"));
+  } finally {
+    app.destroy();
+    bridge.close();
+    win.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
