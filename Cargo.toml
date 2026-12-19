@@ -5,3 +5,11 @@ members = [
     "src-tauri",
 ]
 default-members = ["crates/rsvp-core"]
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# Keep unwind so std::panic::catch_unwind guards malformed PDF pages safely
+panic = "unwind"

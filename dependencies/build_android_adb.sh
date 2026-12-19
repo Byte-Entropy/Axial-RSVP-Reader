@@ -124,16 +124,39 @@ if command -v python3 >/dev/null 2>&1; then
   python3 "$REPO_ROOT/dependencies/patch_android_share_intent.py"
 fi
 
-echo "==> Building Android ARM64 debug APK (16KB aligned)..."
-run_high_priority cargo tauri android build --apk --debug --target aarch64
+echo "==> Building compact Android ARM64 release APK (stripped & 16KB aligned)..."
+run_high_priority cargo tauri android build --apk --target aarch64
 
-APK_PATH="$(find "$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -n 1)"
-if [ -z "$APK_PATH" ]; then
+RAW_APK="$(find "$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk" -path '*release*' -name '*.apk' | head -n 1)"
+if [ -z "$RAW_APK" ]; then
+  RAW_APK="$(find "$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk" -name '*.apk' | head -n 1)"
+fi
+if [ -z "$RAW_APK" ]; then
   echo "Error: APK build finished but no .apk file was found." >&2
   exit 1
 fi
 
-echo "==> APK ready: $APK_PATH"
+BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+KEYSTORE="$HOME/.android/axial-release.keystore"
+mkdir -p "$HOME/.android"
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 \
+    -alias axial -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass android -keypass android \
+    -dname "CN=Axial Reader, O=Byte-Entropy, C=CA"
+fi
+APK_PATH="$REPO_ROOT/src-tauri/gen/android/app/build/outputs/apk/Axial-android-arm64.apk"
+"$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "${APK_PATH}.aligned"
+"$BUILD_TOOLS/apksigner" sign \
+  --ks "$KEYSTORE" \
+  --ks-key-alias axial \
+  --ks-pass pass:android \
+  --key-pass pass:android \
+  --out "$APK_PATH" \
+  "${APK_PATH}.aligned"
+rm -f "${APK_PATH}.aligned"
+
+echo "==> APK ready: $APK_PATH ($(du -h "$APK_PATH" | cut -f1))"
 
 # 6. Install via ADB if a device is attached (pick first device cleanly if multiple transports exist)
 if command -v adb >/dev/null 2>&1; then

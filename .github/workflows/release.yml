@@ -85,17 +85,38 @@ jobs:
           done
           printf '<resources xmlns:tools="http://schemas.android.com/tools">\n    <style name="Theme.axial" parent="Theme.Material3.DayNight.NoActionBar">\n        <item name="android:statusBarColor">#050506</item>\n        <item name="android:navigationBarColor">#050506</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>\n    </style>\n</resources>\n' > gen/android/app/src/main/res/values/themes.xml
           python3 ../dependencies/patch_android_share_intent.py
-          cargo tauri android build --apk --debug --target aarch64
+          cargo tauri android build --apk --target aarch64
 
-      - name: Locate APK
+      - name: Align, Sign & Verify Release APK
         id: apk
         run: |
-          APK_PATH="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          APK_PATH="$(find src-tauri/gen/android/app/build/outputs/apk -path '*release*' -name '*.apk' | head -n 1)"
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH="$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n 1)"
+          fi
           if [ -z "$APK_PATH" ]; then
             echo "APK not found!" >&2
             exit 1
           fi
-          cp "$APK_PATH" Axial-android-arm64.apk
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          KEYSTORE="$HOME/.android/axial-release.keystore"
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$KEYSTORE" ]; then
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 \
+              -alias axial -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Axial Reader, O=Byte-Entropy, C=CA"
+          fi
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_PATH" Axial-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias axial \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out Axial-android-arm64.apk \
+            Axial-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose Axial-android-arm64.apk
+          ls -lh Axial-android-arm64.apk
           echo "path=Axial-android-arm64.apk" >> "$GITHUB_OUTPUT"
 
       - name: Upload Android APK Workflow Artifact
