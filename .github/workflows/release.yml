@@ -218,26 +218,46 @@ jobs:
           export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
           arch -arm64 cargo tauri ios init --ci
           arch -arm64 cargo tauri icon icons/icon.png || true
-          # Run via cargo tauri ios build so cli-options-server is active during Xcode's Build Rust Code phase.
-          # Final exportArchive may exit non-zero without an Apple Developer cert, while the unsigned .app
-          # archive is already built in gen/apple/build; verify the .app exists right after.
-          arch -arm64 cargo tauri ios build --ci --target aarch64 -- -- \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY="" \
-            DEVELOPMENT_TEAM="" || true
-          APP_DIR="$(find gen/apple/build -name '*.app' -type d | head -n 1)"
+          python3 - <<'PY'
+          import pathlib, re
+          pbx = next(pathlib.Path("gen/apple").glob("*.xcodeproj/project.pbxproj"))
+          txt = pbx.read_text(encoding="utf-8")
+          txt = re.sub(r'CODE_SIGN_STYLE\s*=\s*Automatic;', 'CODE_SIGN_STYLE = Manual;', txt)
+          txt = re.sub(r'ProvisioningStyle\s*=\s*Automatic;', 'ProvisioningStyle = Manual;', txt)
+          txt = re.sub(r'DEVELOPMENT_TEAM\s*=\s*[^;]+;', 'DEVELOPMENT_TEAM = "";', txt)
+          inject = (
+              'buildSettings = {\n'
+              '\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n'
+              '\t\t\t\tCODE_SIGNING_REQUIRED = NO;\n'
+              '\t\t\t\tCODE_SIGN_IDENTITY = "";\n'
+              '\t\t\t\tCODE_SIGN_STYLE = Manual;\n'
+              '\t\t\t\tDEVELOPMENT_TEAM = "";'
+          )
+          txt = txt.replace('buildSettings = {', inject)
+          pbx.write_text(txt, encoding="utf-8")
+          print(f"Patched unsigned build settings in {pbx}")
+          PY
+          # Run through cargo tauri ios build so cli-options-server is active during Xcode's Build Rust Code phase.
+          # Final exportArchive may exit non-zero without a signing cert after the unsigned .app is already built.
+          arch -arm64 cargo tauri ios build --ci --target aarch64 || true
+          APP_DIR="$(find gen/apple/build "$HOME/Library/Developer/Xcode/DerivedData" -name '*.app' -path '*iphoneos*' -type d 2>/dev/null | head -n 1)"
           if [ -z "$APP_DIR" ]; then
-            echo "Error: unsigned iOS .app bundle was not produced in gen/apple/build" >&2
+            APP_DIR="$(find gen/apple/build -name '*.app' -type d 2>/dev/null | head -n 1)"
+          fi
+          if [ -z "$APP_DIR" ]; then
+            echo "Error: unsigned iOS .app bundle was not produced" >&2
             exit 1
           fi
           echo "Built unsigned iOS app bundle: $APP_DIR"
+          mkdir -p gen/apple/build/packaged
+          rm -rf gen/apple/build/packaged/Axial.app
+          cp -R "$APP_DIR" gen/apple/build/packaged/Axial.app
 
       - name: Package Unsigned IPA
         id: ios
         run: |
-          APP_DIR="$(find src-tauri/gen/apple/build -name '*.app' -type d | head -n 1)"
-          if [ -z "$APP_DIR" ]; then
+          APP_DIR="src-tauri/gen/apple/build/packaged/Axial.app"
+          if [ ! -d "$APP_DIR" ]; then
             echo "No .app bundle found; skipping IPA upload" >&2
             exit 1
           fi
