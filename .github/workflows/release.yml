@@ -203,18 +203,43 @@ jobs:
       - name: Install cargo-binstall
         uses: taiki-e/install-action@cargo-binstall
 
-      - name: Install Tauri CLI v2 (prebuilt)
-        run: cargo binstall tauri-cli --version "^2" --no-confirm
+      - name: Install native ARM64 Tauri CLI v2
+        run: |
+          arch -arm64 cargo binstall tauri-cli --version "^2" --targets aarch64-apple-darwin --no-confirm
+          file "$(command -v cargo-tauri)" || true
 
-      - name: Install XcodeGen & CocoaPods natively on ARM64
-        run: arch -arm64 brew install xcodegen cocoapods
+      - name: Install XcodeGen, CocoaPods & libimobiledevice natively on ARM64
+        run: |
+          arch -arm64 brew install xcodegen cocoapods libimobiledevice
 
       - name: Initialize & Build Unsigned iOS App
         working-directory: src-tauri
+        env:
+          PATH: /opt/homebrew/bin:/Users/runner/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
         run: |
           arch -arm64 cargo tauri ios init --ci
           arch -arm64 cargo tauri icon icons/icon.png || true
-          arch -arm64 cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
+          XCODEPROJ="$(find gen/apple -maxdepth 2 -name '*.xcodeproj' -type d | head -n 1)"
+          XCWORKSPACE="$(find gen/apple -maxdepth 2 -name '*.xcworkspace' -type d ! -path '*.xcodeproj/*' | head -n 1)"
+          SCHEME="$(xcodebuild -list -project "$XCODEPROJ" | awk '/Schemes:/{f=1;next} f && NF{print $1; exit}')"
+          echo "Building iOS project=$XCODEPROJ workspace=$XCWORKSPACE scheme=$SCHEME"
+          if [ -n "$XCWORKSPACE" ]; then
+            TARGET_ARGS=(-workspace "$XCWORKSPACE")
+          else
+            TARGET_ARGS=(-project "$XCODEPROJ")
+          fi
+          arch -arm64 xcodebuild \
+            "${TARGET_ARGS[@]}" \
+            -scheme "$SCHEME" \
+            -configuration release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CONFIGURATION_BUILD_DIR="$PWD/gen/apple/build/ios-unsigned" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
 
       - name: Package Unsigned IPA
         id: ios
@@ -227,6 +252,7 @@ jobs:
           mkdir -p Payload
           cp -R "$APP_DIR" Payload/
           zip -r -q Axial-ios-unsigned.ipa Payload
+          ls -lh Axial-ios-unsigned.ipa
           echo "path=Axial-ios-unsigned.ipa" >> "$GITHUB_OUTPUT"
 
       - name: Upload Unsigned iOS IPA to GitHub Release
