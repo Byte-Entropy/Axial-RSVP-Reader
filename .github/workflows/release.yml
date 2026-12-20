@@ -137,7 +137,7 @@ jobs:
   build-desktop:
     name: Build Desktop (${{ matrix.label }})
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
@@ -169,22 +169,22 @@ jobs:
           key: desktop-${{ matrix.label }}
 
       - name: Build & Upload Tauri Desktop Bundles
-        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Axial ${{ github.ref_name }}"
-          releaseBody: "Desktop bundles (Linux, Windows, macOS) and Android APK for Axial ${{ github.ref_name }}."
+          releaseBody: "Desktop bundles (Linux, Windows, macOS), Android APK, and unsigned iOS IPA for Axial ${{ github.ref_name }}."
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           args: ${{ matrix.args }}
 
   build-ios-unsigned:
     name: Build iOS (Unsigned App Archive)
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-latest
     continue-on-error: true
     steps:
@@ -214,7 +214,7 @@ jobs:
         run: |
           arch -arm64 cargo tauri ios init --ci
           arch -arm64 cargo tauri icon icons/icon.png || true
-          arch -arm64 cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          arch -arm64 cargo tauri ios build --ci --target aarch64 -- -- -allowProvisioningUpdates CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY=""
 
       - name: Package Unsigned IPA
         id: ios
@@ -234,3 +234,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.ios.outputs.path }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
